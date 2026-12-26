@@ -85,28 +85,6 @@ for (const credential of [{ privateKey }, { keychainId: keyId }]) {
   });
 }
 
-test('左侧主机连接成功后保存私钥口令，改用无口令私钥时明确清除旧口令', async ({ page }) => {
-  const f = await fixture(page);
-  await page.locator('.connect-host').click();
-  await page.locator('#host').fill('192.0.2.20');
-  await page.getByRole('radio', { name: '上传私钥', exact: true }).check();
-  await page.locator('#private-key').fill(privateKey);
-  await page.locator('#key-passphrase').fill(passphrase);
-  await page.locator('#connect-button').click();
-  await expect.poll(() => f.writes.length).toBe(1);
-  expect(f.connections[0]).toMatchObject({ privateKey, keyPassphrase: passphrase });
-  expect(f.writes[0]).toMatchObject({ privateKey, keyPassphrase: passphrase });
-
-  await page.locator('#panel-toggle').click();
-  await page.locator('#connect-button').click();
-  await expect(page.locator('#connect-button')).toHaveAttribute('data-action', 'connect');
-  await page.locator('#private-key').fill(privateKey.replace('encrypted-key', 'unencrypted-key'));
-  await page.locator('#key-passphrase').fill('');
-  await page.locator('#connect-button').click();
-  await expect.poll(() => f.writes.length).toBe(2);
-  expect(f.writes[1].keyPassphrase).toBe('');
-});
-
 test('连接测试拒绝与填写指纹不符的主机，不继续认证', async ({ page }) => {
   const f = await fixture(page, { keychainId: keyId }, 'changed-key');
   await page.getByRole('button', { name: '编辑 Tokyo production' }).click();

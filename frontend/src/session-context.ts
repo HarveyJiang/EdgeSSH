@@ -114,6 +114,8 @@ export class SessionContext {
   pendingHistory: PendingHistory | null = null;
 
   reconnectManager: WebSocketReconnectManager | null = null;
+  /** 远端主动断开（空闲超时、sshd 重启）随后以 1000 关闭，仍应自动重连；用户 exit 不算。 */
+  remoteClosed = false;
   reconnectParams: ReconnectParams | null = null;
 
   // Network metrics arrive per SSH connection, so every session needs its own

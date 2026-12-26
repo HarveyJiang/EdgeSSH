@@ -27,6 +27,8 @@ export interface ReconnectConfig {
   onLog?: (entry: ReconnectLogEntry) => void;
   /** 确定性失败不能靠重复连接恢复；默认不改变其他通道的重连策略。 */
   nonRetryableCloseCodes?: number[];
+  /** 正常关闭码（1000/1005）默认不重连；返回 true 时按意外断线处理，例如远端主动断开。 */
+  retryNormalClose?: () => boolean;
 }
 
 export interface ReconnectLogEntry {
@@ -48,6 +50,8 @@ export interface ReconnectLogEntry {
 
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_DELAYS: readonly number[] = [1000, 2000, 4000];
+/** 重连成功后不足这么久又断开，继续累计次数，避免远端反复踢下线时无限重连。 */
+const STABLE_CONNECTION_MS = 30_000;
 
 export class WebSocketReconnectManager {
   private id: string;
@@ -56,10 +60,13 @@ export class WebSocketReconnectManager {
   private onConnect: (attempt: number) => WebSocket | Promise<WebSocket>;
   private onLog?: (entry: ReconnectLogEntry) => void;
   private nonRetryableCloseCodes: number[];
+  private retryNormalClose?: () => boolean;
   private socket: WebSocket | null = null;
   private destroyed = false;
   private reconnecting = false;
+  private gaveUp = false;
   private attempt = 0;
+  private lastSuccessAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(config: ReconnectConfig) {
@@ -69,6 +76,7 @@ export class WebSocketReconnectManager {
     this.onConnect = config.onConnect;
     this.onLog = config.onLog;
     this.nonRetryableCloseCodes = config.nonRetryableCloseCodes ?? [];
+    this.retryNormalClose = config.retryNormalClose;
   }
 
   /**
@@ -109,6 +117,23 @@ export class WebSocketReconnectManager {
     this.reset();
   }
 
+  /**
+   * 网络恢复或页面重新可见时立即重试：跳过正在等待的退避间隔；
+   * 已放弃的序列从头再来。正常关闭（如用户 exit）后不会被唤醒。
+   */
+  retryNow(): void {
+    if (this.destroyed) return;
+    if (this.timer !== null) {
+      this.clearTimer();
+      void this.executeReconnect();
+      return;
+    }
+    if (!this.gaveUp) return;
+    this.gaveUp = false;
+    this.lastSuccessAt = 0;
+    this.startReconnect();
+  }
+
   // ------------------------------------------------------------------ private
 
   private handleClose(event: CloseEvent): void {
@@ -128,7 +153,7 @@ export class WebSocketReconnectManager {
     });
 
     // Normal closures (user-initiated or "no status") should never reconnect.
-    if (event.code === 1000 || event.code === 1005) {
+    if ((event.code === 1000 || event.code === 1005) && !this.retryNormalClose?.()) {
       return;
     }
 
@@ -152,7 +177,7 @@ export class WebSocketReconnectManager {
   private startReconnect(): void {
     if (this.destroyed || this.reconnecting) return;
     this.reconnecting = true;
-    this.attempt = 0;
+    if (Date.now() - this.lastSuccessAt >= STABLE_CONNECTION_MS) this.attempt = 0;
     this.tryReconnect();
   }
 
@@ -166,6 +191,7 @@ export class WebSocketReconnectManager {
 
     if (this.attempt > this.maxAttempts) {
       this.reconnecting = false;
+      this.gaveUp = true;
       this.log({
         timestamp: new Date().toISOString(),
         id: this.id,
@@ -217,6 +243,7 @@ export class WebSocketReconnectManager {
       const onConnectSuccess = (): void => {
         if (this.destroyed || this.socket !== newSocket) return;
         this.reconnecting = false;
+        this.lastSuccessAt = Date.now();
         this.log({
           timestamp: new Date().toISOString(),
           id: this.id,

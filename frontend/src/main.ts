@@ -116,6 +116,9 @@ const PING_INTERVAL_MS = 25_000;
 const CLIENT_CLOSE_SESSION_ERROR = 4000;
 const SERVER_CLOSE_AUTH_DEFECT = 4001;
 const CLIENT_CLOSE_PROTOCOL_ERROR = 4002;
+/** 合计约 4 分钟，覆盖 Wi-Fi 切换、休眠唤醒和远端重启等常见断线。 */
+const SSH_RECONNECT_ATTEMPTS = 12;
+const SSH_RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 15000, 30000];
 
 function loadLanguage(): Language {
   try {
@@ -381,7 +384,7 @@ const sessionTabBar = createSessionTabBar({
     void anchor;
     dashboard?.openWorkspace();
     setPanelOpen(true);
-    requestAnimationFrame(() => ui.host.focus());
+    requestAnimationFrame(focusHostList);
   },
 });
 
@@ -1177,7 +1180,6 @@ function clearForm(): void {
   setAuthMethod('password');
   setState(ctx.state);
   renderProfiles();
-  ui.host.focus();
 }
 
 async function saveConnectedProfile(): Promise<void> {
@@ -1244,7 +1246,7 @@ function renderProfiles(): void {
   if (profiles.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty-list';
-    empty.textContent = bilingual('暂无历史记录', 'No connection history yet.');
+    empty.textContent = bilingual('暂无主机，请在“主机”页新增。', 'No hosts yet. Add one on the Hosts page.');
     ui.profileList.append(empty);
     return;
   }
@@ -1339,6 +1341,13 @@ function showFormError(message: string, alternate?: string): void {
   ui.formError.textContent = localize(currentFormError);
   ui.formError.hidden = false;
   if (document.body.dataset.view === 'files') filePage?.setMessage(localize(currentFormError), true);
+  else if (document.body.dataset.view === 'workspace') toast(localize(currentFormError), 'error');
+}
+
+function focusHostList(): void {
+  const target = ui.profileList.querySelector<HTMLElement>('.profile-card.active .profile-main')
+    ?? ui.profileList.querySelector<HTMLElement>('.profile-main');
+  target?.focus();
 }
 
 function toast(message: string, kind: 'info' | 'error' = 'info'): void {
@@ -1599,6 +1608,7 @@ function stopTimers(session: SessionContext): void {
 }
 
 function markReady(session: SessionContext, message = bilingual('交互式 Shell 已就绪', 'Interactive shell ready')): void {
+  session.remoteClosed = false;
   if (session.state === 'connected') return;
   setSessionState(session, 'connected');
   startTimers(session);
@@ -1879,6 +1889,7 @@ function handleServerMessage(session: SessionContext, message: ServerMessage): v
     const text = bilingualServerMessage(message.message, message.event, 'SSH handshake in progress');
     say(text, message.event ?? 'status');
     report(messageTranslation(text));
+    if (message.event === 'remote_closed') session.remoteClosed = true;
     if (message.event === 'shell_ready' || message.event === 'ready') markReady(session, text);
   }
 }
@@ -2092,7 +2103,7 @@ function handleSshReconnectLog(session: SessionContext, entry: ReconnectLogEntry
     failActiveConnection(session, session.socket, 'SSH authentication failed', messageTranslation(reason));
   } else if (entry.event === 'give_up') {
     // Reconnect exhausted — perform full cleanup that was deferred.
-    const reason = bilingual('SSH 重连失败，已达最大重试次数。', 'SSH reconnect failed; maximum retries reached.');
+    const reason = bilingual('SSH 重连失败，已达最大重试次数；网络恢复或回到页面时会再自动重试。', 'SSH reconnect failed after the maximum retries; it will retry when the network returns or the page is visible again.');
     say(reason, 'disconnect', true);
     report(messageTranslation(reason));
     if (isFront(session)) toast(reason, 'error');
@@ -2101,6 +2112,7 @@ function handleSshReconnectLog(session: SessionContext, entry: ReconnectLogEntry
     session.processManager.reset();
     setSessionState(session, 'error');
   } else if (entry.event === 'reconnect_attempt') {
+    if (session.state === 'error') setSessionState(session, 'connecting');
     report(localized(
       `正在重连 SSH（${entry.attempt}/${entry.maxAttempts}）…`,
       `Reconnecting SSH (${entry.attempt}/${entry.maxAttempts})…`,
@@ -2248,9 +2260,12 @@ async function connect(options: { newSession?: boolean } = {}): Promise<void> {
     session.reconnectManager?.reset();
     session.reconnectManager = new WebSocketReconnectManager({
       id: 'SSH',
+      maxAttempts: SSH_RECONNECT_ATTEMPTS,
+      delays: SSH_RECONNECT_DELAYS,
       onConnect: createSshReconnectFactory(session),
       onLog: (entry) => handleSshReconnectLog(session, entry),
       nonRetryableCloseCodes: [SERVER_CLOSE_AUTH_DEFECT],
+      retryNormalClose: () => session.remoteClosed,
     });
     session.reconnectManager.attach(activeSocket);
 
@@ -2333,7 +2348,7 @@ function attachSessionSocket(session: SessionContext, socket: WebSocket, generat
     session.rememberedFingerprint = '';
     const front = isFront(session);
     const wasActive = session.state === 'connected';
-    const isUnexpected = closeEvent.code !== 1000 && closeEvent.code !== 1005;
+    const isUnexpected = (closeEvent.code !== 1000 && closeEvent.code !== 1005) || session.remoteClosed;
 
     if (isUnexpected && session.reconnectManager) {
       // The reconnect manager will attempt reconnection autonomously.
@@ -2870,10 +2885,7 @@ ui.profileList.addEventListener('click', (clickEvent) => {
 ui.panelToggle.addEventListener('click', () => {
   const opening = !panelOpen;
   setPanelOpen(opening);
-  if (opening) requestAnimationFrame(() => {
-    if (ctx.state === 'connecting' || ctx.state === 'connected' || ctx.state === 'disconnecting') ui.connect.focus();
-    else ui.host.focus();
-  });
+  if (opening) requestAnimationFrame(focusHostList);
 });
 ui.panelScrim.addEventListener('click', () => {
   setPanelOpen(false);
@@ -2935,13 +2947,18 @@ ui.agentComposer.addEventListener('submit', async (event) => {
     ui.agentSend.disabled = false;
   }
 });
-window.addEventListener('edge-open-agent', () => setAgentPanelOpen(true));
-window.addEventListener('edge-open-monitor', () => ui.processManagerTab.click());
 ui.emptyConnect.addEventListener('click', () => {
   setPanelOpen(true);
-  requestAnimationFrame(() => ui.host.focus());
+  requestAnimationFrame(focusHostList);
 });
 ui.reconnectTerminal.addEventListener('click', () => { void reconnectCurrentSession(); });
+function retryStalledReconnects(): void {
+  for (const session of sessions.all()) session.reconnectManager?.retryNow();
+}
+window.addEventListener('online', retryStalledReconnects);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') retryStalledReconnects();
+});
 ui.clearTerminal.addEventListener('click', () => ctx.terminal.clear());
 ui.terminalWide.addEventListener('click', () => {
   terminalWide = !terminalWide;

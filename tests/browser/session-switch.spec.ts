@@ -71,7 +71,7 @@ test('已在通话的主机重新选中显示“断开”，且不会重复拨�
   await openPanel(page);
   await page.locator('[data-profile-id="alpha"]').click();
   await expect(button).toHaveAttribute('data-action', 'disconnect');
-  await button.click();
+  await page.locator('[data-profile-id="alpha"]').click();
   await expect.poll(() => f.connections.length).toBe(1);
 });
 

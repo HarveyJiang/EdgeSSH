@@ -19,13 +19,6 @@ async function backToOverview(page: Page): Promise<void> {
   await expect(page.locator('#hosts-heading')).toBeVisible();
 }
 
-/** A successful dial collapses the connection panel, so open it before touching its controls. */
-async function openPanel(page: Page): Promise<void> {
-  const toggle = page.locator('#panel-toggle');
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-}
-
 async function typeInFront(page: Page, text: string): Promise<void> {
   await page.locator('.term-instance:not([hidden]) .xterm-helper-textarea').focus();
   await page.keyboard.type(text);
@@ -109,8 +102,7 @@ test('主动断开的会话不会被悄悄接回来', async ({ page }) => {
   await expect.poll(() => f.connections.length).toBe(1);
 
   // An intentional disconnect ends everything, retention included.
-  await openPanel(page);
-  await page.locator('#connect-button').click();
+  await page.locator('.session-tab-close').first().click();
   await expect.poll(() => f.closes.filter((code) => code !== undefined).length).toBe(1);
 
   await page.reload();

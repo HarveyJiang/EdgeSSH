@@ -248,7 +248,6 @@ test('主机列表连接只发送密钥 ID，成功后主机仍保存引用', as
   await page.screenshot({ path: `deliverables/keychain-connect-${testInfo.project.name}.png`, fullPage: true });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await page.screenshot({ path: `deliverables/keychain-connect-light-${testInfo.project.name}.png`, fullPage: true });
-  await page.locator('#connect-button').click();
   await expect.poll(() => f.connections.length).toBe(1);
   expect(f.connections[0]).toMatchObject({ authMethod: 'publickey', keychainId: keyId });
   expect(f.connections[0].privateKey).toBeUndefined(); expect(f.connections[0].password).toBeUndefined();

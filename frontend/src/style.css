@@ -895,6 +895,20 @@ button:disabled {
   gap: 13px;
 }
 
+/* 终端页左栏只列主机、点击即连；表单保留为连接状态的载体，新增和编辑在主机页完成。 */
+.connection-panel .connection-form {
+  display: none;
+}
+
+.connection-panel .profiles-section {
+  margin-bottom: 0;
+}
+
+.connection-panel .profile-list {
+  max-height: none;
+  overflow-y: visible;
+}
+
 .field-grid {
   display: grid;
   gap: 10px;

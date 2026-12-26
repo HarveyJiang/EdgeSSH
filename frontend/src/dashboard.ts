@@ -101,13 +101,11 @@ export class Dashboard {
         <nav class="home-rail" aria-label="主导航">
           <button type="button" class="rail-brand" aria-label="EdgeSSH"><span class="rail-brand-mark">&gt;_</span><strong>EdgeSSH</strong></button>
           <button class="rail-item selected" id="rail-overview" aria-current="page">${icon('server')}<span>主机</span></button>
-          <button class="rail-item" id="rail-workspace">${icon('terminal')}<span>工作区</span></button>
-          <button class="rail-item" id="rail-monitor">${icon('forward')}<span>监控</span></button>
+          <button class="rail-item" id="rail-workspace">${icon('terminal')}<span>终端</span></button>
           <button class="rail-item" id="rail-sessions">${icon('terminal')}<span>会话中心</span><span class="rail-badge" id="sessions-count" hidden></span></button>
           <button class="rail-item" id="rail-keychain">${icon('shield')}<span>密钥链</span></button>
           <button class="rail-item" id="rail-forward">${icon('forward')}<span>端口转发</span></button>
           <button class="rail-item" id="rail-snippets">${icon('snippets')}<span>已存片段</span></button>
-          <button class="rail-item" id="rail-ai">${icon('terminal')}<span>AI 助手</span></button>
           <button class="rail-item" id="rail-files">${icon('folder')}<span>文件管理</span></button>
           <span class="rail-bottom">
             <button class="rail-item" id="rail-settings">${icon('shield')}<span>设置</span></button>
@@ -188,14 +186,6 @@ export class Dashboard {
     this.form = this.get<HTMLFormElement>('#cloud-host-form');
     this.get('#rail-sessions').addEventListener('click', () => this.showSessions());
     this.get('#rail-workspace').addEventListener('click', () => this.openWorkspace());
-    this.get('#rail-monitor').addEventListener('click', () => {
-      this.openWorkspace();
-      window.dispatchEvent(new CustomEvent('edge-open-monitor'));
-    });
-    this.get('#rail-ai').addEventListener('click', () => {
-      this.openWorkspace();
-      window.dispatchEvent(new CustomEvent('edge-open-agent'));
-    });
     this.get('#rail-settings').addEventListener('click', () => this.showSettings());
     this.get('#session-disconnect-cancel').addEventListener('click', () => this.disconnectDialog.close());
     this.get('#session-disconnect-confirm').addEventListener('click', () => {
