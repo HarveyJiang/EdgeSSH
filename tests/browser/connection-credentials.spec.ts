@@ -85,9 +85,9 @@ for (const credential of [{ privateKey }, { keychainId: keyId }]) {
   });
 }
 
-test('快速连接成功后保存私钥口令，改用无口令私钥时明确清除旧口令', async ({ page }) => {
+test('左侧主机连接成功后保存私钥口令，改用无口令私钥时明确清除旧口令', async ({ page }) => {
   const f = await fixture(page);
-  await page.locator('#quick-connect').click();
+  await page.locator('.connect-host').click();
   await page.locator('#host').fill('192.0.2.20');
   await page.getByRole('radio', { name: '上传私钥', exact: true }).check();
   await page.locator('#private-key').fill(privateKey);

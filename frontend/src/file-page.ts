@@ -196,7 +196,7 @@ export class FilePage {
     if (this.hosts.some((host) => host.id === this.activeTarget!.id)) {
       this.select.value = this.activeTarget.id!;
     } else {
-      // 临时连接也能进入文件页，但不能把旧的下拉选项误标成当前服务器。
+      // 手动选择的会话也能进入文件页，但不能把旧的下拉选项误标成当前服务器。
       const option = new Option(`当前会话 · ${this.activeTarget.label}`, '');
       option.dataset.currentSession = 'true';
       this.select.add(option);

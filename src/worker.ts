@@ -188,6 +188,49 @@ export default {
       }
       const account = isApiRequest || isForwardRequest ? await currentAccount(request, env) : null;
       if ((isApiRequest || isForwardRequest) && !account) return jsonError('请先登录。', 401);
+      if (url.pathname === '/api/ai/status' && request.method === 'GET') {
+        return json({
+          available: Boolean(env.AI_API_KEY && env.AI_API_URL),
+          model: env.AI_MODEL || null,
+        });
+      }
+      if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
+        if (!env.AI_API_KEY || !env.AI_API_URL) return jsonError('AI 服务尚未配置。', 503);
+        let body: unknown;
+        try { body = await request.json(); } catch { return jsonError('Invalid JSON body', 400); }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return jsonError('Invalid JSON body', 400);
+        const raw = body as Record<string, unknown>;
+        if (!Array.isArray(raw.messages) || raw.messages.length < 1 || raw.messages.length > 30) return jsonError('Invalid chat messages', 400);
+        const messages = raw.messages.filter((item): item is { role: 'system' | 'user' | 'assistant'; content: string } =>
+          Boolean(item && typeof item === 'object'
+            && ['system', 'user', 'assistant'].includes((item as Record<string, unknown>).role as string)
+            && typeof (item as Record<string, unknown>).content === 'string'
+            && ((item as Record<string, unknown>).content as string).length <= 16_000));
+        if (messages.length !== raw.messages.length) return jsonError('Invalid chat messages', 400);
+        const model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim().slice(0, 100) : (env.AI_MODEL || '');
+        if (!model) return jsonError('AI 模型尚未配置。', 503);
+        const endpoint = env.AI_API_URL.replace(/\/$/, '') + (
+          env.AI_API_URL.includes('/chat/completions') ? '' : '/chat/completions'
+        );
+        let upstream: Response;
+        try {
+          upstream = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${env.AI_API_KEY}`,
+            },
+            body: JSON.stringify({ model, messages }),
+          });
+        } catch { return jsonError('AI 服务不可连接。', 502); }
+        if (!upstream.ok) return jsonError(`AI 服务返回 ${upstream.status}。`, 502);
+        let result: unknown;
+        try { result = await upstream.json(); } catch { return jsonError('AI 服务返回了无效响应。', 502); }
+        const payload = result as { choices?: Array<{ message?: { content?: string } }> };
+        const content = payload.choices?.[0]?.message?.content;
+        if (typeof content !== 'string') return jsonError('AI 服务未返回消息。', 502);
+        return json({ content });
+      }
       // 转发返回目标网站自己的 CSP，不套主应用 CSP；此路径仍必须先通过管理员认证。
       if (isForwardRequest) return await trustedForwardRoute(request, env, account!.id);
       if (url.pathname === '/api/auth/me' && request.method === 'GET') return json({ account, provider: authProvider(env) });

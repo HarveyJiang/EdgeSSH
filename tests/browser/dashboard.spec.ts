@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 const host = {
   id: 'alpha', name: 'Tokyo production', host: '192.0.2.10', port: 2222, username: 'deploy',
-  group: '生产环境', authMethod: 'publickey', initialCommand: 'tmux attach', termType: 'xterm-256color',
+  group: '生产环境', authMethod: 'password', initialCommand: 'tmux attach', termType: 'xterm-256color',
   encoding: 'utf-8', fingerprint: `SHA256:${'A'.repeat(43)}`, location: null, system: null,
   hasCredential: true, updatedAt: Date.now(),
 };
@@ -14,10 +14,34 @@ async function dashboardFixture(page: Page) {
       return route.fulfill({ json: { account: { username: 'Administrator' }, provider: 'cloudflare' } });
     }
     if (path === '/api/hosts') return route.fulfill({ json: { hosts: [host] } });
+    if (path.endsWith('/credentials')) return route.fulfill({ json: { password: 'test-password' } });
+    if (path === '/api/session') return route.fulfill({ json: { ticket: 'test-ticket', sessionId: 'test-session' } });
     return route.fulfill({ json: {} });
   });
   await page.goto('/');
 }
+
+test('会话工作台默认展示主机、终端和 AI 三栏', async ({ page }) => {
+  await dashboardFixture(page);
+  await page.locator('.connect-host').click();
+
+  await expect(page.locator('#app')).toBeVisible();
+  await expect(page.locator('#connection-panel')).toBeVisible();
+  await expect(page.locator('#agent-panel')).toBeVisible();
+  await expect(page.locator('#agent-context-label')).toContainText('Tokyo production');
+
+  const shellColumns = await page.locator('#app-shell').evaluate((element) => getComputedStyle(element).gridTemplateColumns);
+  expect(shellColumns.trim().split(/\s+/)).toHaveLength(3);
+});
+
+test('设置菜单可打开 AI 助手配置', async ({ page }) => {
+  await dashboardFixture(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(page.locator('#settings-pane')).toBeVisible();
+  await page.locator('[data-settings-target="ai"]').click();
+  await expect(page.locator('[data-settings-section="ai"]')).toBeVisible();
+  await expect(page.locator('#ai-model')).toBeVisible();
+});
 
 test('主机列表编辑打开正确弹窗并回填资料', async ({ page }) => {
   await dashboardFixture(page);

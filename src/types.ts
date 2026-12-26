@@ -63,6 +63,9 @@ export interface Env {
   SSH_SESSIONS: DurableObjectNamespace;
   ASSETS?: Fetcher;
   CONNECT_TIMEOUT_MS?: string;
+  AI_API_KEY?: string;
+  AI_API_URL?: string;
+  AI_MODEL?: string;
   /** How long a shell is held after its browser tab disappeared, in milliseconds. */
   SESSION_RETENTION_MS?: string;
 }

@@ -242,12 +242,9 @@ test('主机编辑可从密钥链切换到上传私钥或密码', async ({ page 
   expect(f.writes.at(-1)!.body.keychainId).toBeUndefined();
 });
 
-test('快速连接只发送密钥 ID，成功后主机仍保存引用', async ({ page }, testInfo) => {
+test('主机列表连接只发送密钥 ID，成功后主机仍保存引用', async ({ page }, testInfo) => {
   const f = await fixture(page);
-  await page.locator('#quick-connect').click();
-  await page.locator('#host').fill('192.0.2.20');
-  await page.getByRole('radio', { name: '密钥链', exact: true }).check();
-  await page.locator('#keychain-id').selectOption(keyId);
+  await page.locator('.connect-host').click();
   await page.screenshot({ path: `deliverables/keychain-connect-${testInfo.project.name}.png`, fullPage: true });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await page.screenshot({ path: `deliverables/keychain-connect-light-${testInfo.project.name}.png`, fullPage: true });
@@ -270,7 +267,7 @@ test('自动重连继续使用密钥引用', async ({ page }) => {
 
 test('管理密钥后返回终端保留连接草稿且不打断活动连接', async ({ page }) => {
   const f = await fixture(page);
-  await page.locator('#quick-connect').click();
+  await page.locator('.connect-host').click();
   await page.locator('#host').fill('192.0.2.20');
   await page.getByRole('radio', { name: '密钥链', exact: true }).check();
   await page.locator('#keychain-id').selectOption(keyId);

@@ -25,7 +25,6 @@ interface DashboardActions {
   connect(host: CloudHost): Promise<void>;
   /** Dial the same target again as a *new* session instead of reusing one. */
   newSession(host: CloudHost): Promise<void>;
-  quickConnect(): void;
   leaveWorkspace(): void;
   /** Every registered session; the dashboard renders it but never owns it. */
   sessions(): SessionSummary[];
@@ -75,6 +74,7 @@ export class Dashboard {
   private readonly forwarding = new ForwardPage();
   /** Session centre panel — a sibling of the home content, like the files view. */
   private readonly sessionsView = document.createElement('section');
+  private readonly settingsView = document.createElement('section');
   /** Open host badge menu, if any; its DOM lives inside the owning host row. */
   private openMenu?: HTMLElement;
   /** Session waiting behind the disconnect confirmation dialog. */
@@ -99,15 +99,20 @@ export class Dashboard {
       </header>
       <div class="home-layout">
         <nav class="home-rail" aria-label="主导航">
-          <button class="rail-item selected" id="rail-overview" aria-current="page">${icon('home')}<span>总览</span></button>
-          <button class="rail-item" id="rail-hosts">${icon('server')}<span>主机</span></button>
+          <button type="button" class="rail-brand" aria-label="EdgeSSH"><span class="rail-brand-mark">&gt;_</span><strong>EdgeSSH</strong></button>
+          <button class="rail-item selected" id="rail-overview" aria-current="page">${icon('server')}<span>主机</span></button>
+          <button class="rail-item" id="rail-workspace">${icon('terminal')}<span>工作区</span></button>
+          <button class="rail-item" id="rail-monitor">${icon('forward')}<span>监控</span></button>
           <button class="rail-item" id="rail-sessions">${icon('terminal')}<span>会话中心</span><span class="rail-badge" id="sessions-count" hidden></span></button>
-          <button class="rail-item" id="rail-files">${icon('folder')}<span>文件管理</span></button>
-          <button class="rail-item" id="rail-snippets">${icon('snippets')}<span>代码片段</span></button>
-          <button class="rail-item" id="rail-keychain"><span>密钥链</span></button>
+          <button class="rail-item" id="rail-keychain">${icon('shield')}<span>密钥链</span></button>
           <button class="rail-item" id="rail-forward">${icon('forward')}<span>端口转发</span></button>
-          <button class="rail-item" id="quick-connect">${icon('terminal')}<span>快速连接</span></button>
-          <span class="rail-security" title="管理员身份认证">${icon('shield')}<span id="auth-provider-label">身份<br>保护</span></span>
+          <button class="rail-item" id="rail-snippets">${icon('snippets')}<span>已存片段</span></button>
+          <button class="rail-item" id="rail-ai">${icon('terminal')}<span>AI 助手</span></button>
+          <button class="rail-item" id="rail-files">${icon('folder')}<span>文件管理</span></button>
+          <span class="rail-bottom">
+            <button class="rail-item" id="rail-settings">${icon('shield')}<span>设置</span></button>
+            <span id="auth-provider-label" hidden></span>
+          </span>
         </nav>
         <main class="home-content">
           <div id="home-notice" class="home-notice" role="status" hidden></div>
@@ -127,7 +132,6 @@ export class Dashboard {
           </div>
           <section class="home-bottom" aria-label="存储与连接信息">
             <div class="storage-note">${icon('shield')}<div><strong>凭据留在你的加密保险箱</strong><p>管理员认证 · D1 加密存储 · 密钥仅在 Worker</p></div><span class="storage-tag">AES-256-GCM</span></div>
-            <button class="quick-card" id="bottom-quick">${icon('terminal')}<span><strong>临时连接</strong><small>打开完整 SSH 工作台</small></span><span>↗</span></button>
           </section>
           <footer class="home-footer"><span>EdgeSSH / Private workspace</span><span>首次保存时查询公网 IP 位置，失败时仍可连接。</span><a href="https://mappojs.com/" target="_blank" rel="noopener noreferrer">地图数据与灵感来自 Mappo.js</a></footer>
         </main>
@@ -169,8 +173,10 @@ export class Dashboard {
         </div>
       </dialog>`;
     this.buildSessionsView();
+    this.buildSettingsView();
     document.body.prepend(this.root);
     this.get('.home-layout').append(this.sessionsView);
+    this.get('.home-layout').append(this.settingsView);
     this.get('.home-layout').append(this.actions.files.root);
     this.get('.home-layout').append(this.actions.snippets.page);
     this.get('.home-layout').append(this.forwarding.root);
@@ -181,6 +187,16 @@ export class Dashboard {
     this.disconnectDialog = this.get<HTMLDialogElement>('#session-disconnect-dialog');
     this.form = this.get<HTMLFormElement>('#cloud-host-form');
     this.get('#rail-sessions').addEventListener('click', () => this.showSessions());
+    this.get('#rail-workspace').addEventListener('click', () => this.openWorkspace());
+    this.get('#rail-monitor').addEventListener('click', () => {
+      this.openWorkspace();
+      window.dispatchEvent(new CustomEvent('edge-open-monitor'));
+    });
+    this.get('#rail-ai').addEventListener('click', () => {
+      this.openWorkspace();
+      window.dispatchEvent(new CustomEvent('edge-open-agent'));
+    });
+    this.get('#rail-settings').addEventListener('click', () => this.showSettings());
     this.get('#session-disconnect-cancel').addEventListener('click', () => this.disconnectDialog.close());
     this.get('#session-disconnect-confirm').addEventListener('click', () => {
       const id = this.pendingDisconnectId;
@@ -217,21 +233,15 @@ export class Dashboard {
       this.show(); void this.refresh();
     });
     this.get('#refresh-hosts').addEventListener('click', () => void this.refresh());
-    for (const id of ['#rail-overview', '#rail-hosts']) this.get(id).addEventListener('click', () => {
+    this.get('#rail-overview').addEventListener('click', () => {
       if (!this.actions.files.confirmLeave()) return;
       if (!this.isHome) this.actions.leaveWorkspace();
       this.show();
-      if (id === '#rail-hosts') this.get<HTMLInputElement>('#host-search').focus();
     });
     this.get('#rail-files').addEventListener('click', () => this.showFiles());
     this.get('#rail-snippets').addEventListener('click', () => this.showSnippets());
     this.get('#rail-keychain').addEventListener('click', () => this.showKeychain());
     this.get('#rail-forward').addEventListener('click', () => this.showForwarding());
-    for (const id of ['#quick-connect', '#bottom-quick']) this.get(id).addEventListener('click', () => {
-      if (this.busy || !this.actions.files.confirmLeave()) return;
-      this.actions.leaveWorkspace();
-      this.openWorkspace(); this.actions.quickConnect();
-    });
     this.field('authMethod').addEventListener('change', () => this.updateCredentialFields());
     this.field('privateKeyFile').addEventListener('change', async () => {
       const input = this.field('privateKeyFile') as HTMLInputElement;
@@ -418,6 +428,19 @@ export class Dashboard {
     this.globe?.setActive(false); this.actions.keychain.show();
   }
 
+  showSettings(): void {
+    if (!this.actions.files.confirmLeave()) return;
+    this.hidePages();
+    this.isHome = false;
+    this.root.hidden = false;
+    this.get('.home-content').hidden = true;
+    document.getElementById('app')!.hidden = true;
+    document.body.dataset.view = 'settings';
+    this.selectNavigation('rail-settings');
+    this.globe?.setActive(false);
+    this.settingsView.hidden = false;
+  }
+
   showSessions(): void {
     if (!this.actions.files.confirmLeave()) return;
     this.hidePages();
@@ -442,6 +465,7 @@ export class Dashboard {
     this.actions.snippets.hide();
     this.closeSessionMenu();
     this.sessionsView.hidden = true;
+    this.settingsView.hidden = true;
   }
 
   // -----------------------------------------------------------------------
@@ -695,6 +719,82 @@ export class Dashboard {
     this.renderSessionsHostPicker();
   }
 
+  private buildSettingsView(): void {
+    this.settingsView.id = 'settings-pane';
+    this.settingsView.className = 'settings-page';
+    this.settingsView.hidden = true;
+    this.settingsView.innerHTML = `
+      <aside class="settings-nav" aria-label="设置导航">
+        <h1>设置</h1>
+        <label class="settings-search">${icon('search')}<input type="search" placeholder="搜索设置" aria-label="搜索设置"></label>
+        <button class="settings-nav-item selected" type="button" data-settings-target="general">${icon('shield')}<span>通用</span></button>
+        <button class="settings-nav-item" type="button" data-settings-target="ai">${icon('terminal')}<span>AI 助手</span></button>
+        <button class="settings-nav-item" type="button" data-settings-target="about">${icon('home')}<span>关于</span></button>
+      </aside>
+      <main class="settings-main">
+        <section class="settings-section" data-settings-section="general">
+          <p class="home-eyebrow">GENERAL</p><h2>通用</h2>
+          <label class="settings-row"><span><strong>深色终端面板</strong><small>保存在当前浏览器，不影响 SSH 会话。</small></span><input id="settings-theme" type="checkbox" role="switch"></label>
+          <label class="settings-row"><span><strong>关闭宽屏终端后跟随容台宽度</strong><small>窄行会折行以适配屏幕。</small></span><input id="settings-wrap" type="checkbox" role="switch" checked></label>
+        </section>
+        <section class="settings-section" data-settings-section="ai">
+          <p class="home-eyebrow">AI ASSISTANT</p><h2>AI 助手</h2>
+          <div class="settings-field"><label for="ai-provider">服务类型</label><select id="ai-provider"><option value="openai-compatible">OpenAI Compatible</option></select></div>
+          <div class="settings-field"><label for="ai-model">模型名称</label><input id="ai-model" type="text" maxlength="100" placeholder="例如 gpt-4.1-mini"></div>
+          <label class="settings-row"><span><strong>启用右侧 AI 助手</strong><small>对话通过部署端的密钥配置发送，不在浏览器保存 API Key。</small></span><input id="ai-enabled" type="checkbox" role="switch"></label>
+          <p id="ai-config-status" class="settings-status">读取服务状态中…</p>
+          <button id="ai-save" class="home-button primary" type="button">保存 AI 设置</button>
+        </section>
+        <section class="settings-section" data-settings-section="about" hidden>
+          <p class="home-eyebrow">ABOUT</p><h2>关于 EdgeSSH</h2>
+          <p class="settings-status">浏览器中的 SSH、SFTP、主机管理和会话工作台。</p>
+        </section>
+      </main>`;
+
+    this.settingsView.querySelectorAll<HTMLButtonElement>('[data-settings-target]').forEach((button) => {
+      button.addEventListener('click', () => {
+        this.settingsView.querySelectorAll('.settings-nav-item').forEach((item) => item.classList.remove('selected'));
+        button.classList.add('selected');
+        const target = button.dataset.settingsTarget;
+        this.settingsView.querySelectorAll<HTMLElement>('[data-settings-section]').forEach((section) => {
+          section.hidden = section.dataset.settingsSection !== target;
+        });
+      });
+    });
+
+    const theme = this.settingsView.querySelector<HTMLInputElement>('#settings-theme')!;
+    const wrap = this.settingsView.querySelector<HTMLInputElement>('#settings-wrap')!;
+    const aiEnabled = this.settingsView.querySelector<HTMLInputElement>('#ai-enabled')!;
+    const aiModel = this.settingsView.querySelector<HTMLInputElement>('#ai-model')!;
+    const aiStatus = this.settingsView.querySelector<HTMLElement>('#ai-config-status')!;
+    theme.checked = document.documentElement.dataset.theme === 'dark';
+    theme.addEventListener('change', () => {
+      document.documentElement.dataset.theme = theme.checked ? 'dark' : 'light';
+      try { localStorage.setItem('workers-webssh.theme', document.documentElement.dataset.theme); } catch { /* */ }
+    });
+    try {
+      wrap.checked = localStorage.getItem('edgessh.terminal.wrap') !== 'false';
+      aiEnabled.checked = localStorage.getItem('edgessh.ai.enabled') === 'true';
+      aiModel.value = localStorage.getItem('edgessh.ai.model') || '';
+    } catch { /* */ }
+    wrap.addEventListener('change', () => {
+      try { localStorage.setItem('edgessh.terminal.wrap', String(wrap.checked)); } catch { /* */ }
+    });
+    this.settingsView.querySelector<HTMLButtonElement>('#ai-save')!.addEventListener('click', () => {
+      try {
+        localStorage.setItem('edgessh.ai.enabled', String(aiEnabled.checked));
+        localStorage.setItem('edgessh.ai.model', aiModel.value.trim());
+      } catch { /* */ }
+      aiStatus.textContent = aiEnabled.checked ? 'AI 面板已启用；保存后可在右侧发送消息。' : 'AI 面板已关闭。';
+      window.dispatchEvent(new CustomEvent('edge-ai-settings-changed'));
+    });
+    void api<{ available: boolean; model: string | null }>('/api/ai/status').then((status) => {
+      aiStatus.textContent = status.available
+        ? `服务已配置${status.model ? `，默认模型 ${status.model}` : ''}。`
+        : '尚未配置服务端 AI_API_KEY / AI_API_URL；当前可保存界面设置。';
+    }).catch(() => { aiStatus.textContent = '无法读取 AI 服务状态。'; });
+  }
+
   private selectNavigation(id: string): void {
     this.root.querySelectorAll<HTMLElement>('.rail-item').forEach((button) => {
       button.classList.toggle('selected', button.id === id);
@@ -717,7 +817,7 @@ export class Dashboard {
     action.href = '/auth/login'; action.textContent = '登录'; action.title = '管理员登录';
     this.setHosts([]);
     this.get('#host-list').textContent = '请点击右上角「登录」验证管理员身份。';
-    this.root.querySelectorAll<HTMLButtonElement>('[data-add], #quick-connect, #bottom-quick, #rail-snippets, #rail-keychain').forEach((button) => { button.disabled = true; });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-add], #rail-snippets, #rail-keychain').forEach((button) => { button.disabled = true; });
     this.show();
   }
 

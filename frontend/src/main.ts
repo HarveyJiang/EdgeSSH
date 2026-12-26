@@ -2,7 +2,6 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { createElement, Maximize, Minimize } from 'lucide';
-import { openHostPicker } from './host-picker';
 import { historyKey, historyLabel } from './history';
 import { normalizeHostAddress, sessionTargetKey, sessionTargetLabel } from './session-target';
 import { listHosts, hostCredentials, saveHost, removeHost, updateHostSystem, type CloudHost, type Credentials, type HostSystemInfo } from './cloud-api';
@@ -267,6 +266,14 @@ const ui = {
   panel: element<HTMLElement>('connection-panel'),
   panelToggle: element<HTMLButtonElement>('panel-toggle'),
   panelScrim: element<HTMLButtonElement>('panel-scrim'),
+  agentPanel: element<HTMLElement>('agent-panel'),
+  agentToggle: element<HTMLButtonElement>('agent-toggle'),
+  agentClose: element<HTMLButtonElement>('agent-panel-close'),
+  agentInput: element<HTMLTextAreaElement>('agent-input'),
+  agentSend: element<HTMLButtonElement>('agent-send'),
+  agentComposer: element<HTMLFormElement>('agent-composer'),
+  agentConversation: document.querySelector<HTMLElement>('.agent-conversation')!,
+  agentContextLabel: element<HTMLElement>('agent-context-label'),
   profileList: element<HTMLElement>('profile-list'),
   profileCount: element<HTMLElement>('profile-count'),
   form: element<HTMLFormElement>('connection-form'),
@@ -371,13 +378,10 @@ const sessionTabBar = createSessionTabBar({
   onNew: (anchor) => {
     const session = claimPlaceholderSession();
     setFrontSession(session);
-    // 每次都重新加载主机列表，确保数据最新。
-    // 浮层位置不再依赖 anchor，固定在右上方。
-    openHostPicker((host) => {
-      // 选主机后直接尝试连接：有保存凭据即直接拨号并打开新页签终端；
-      // 没有凭据时 connect() 会报缺少凭据并显示表单错误，绝不打开左侧面板。
-      void applyProfile(host).then(() => void connect());
-    });
+    void anchor;
+    dashboard?.openWorkspace();
+    setPanelOpen(true);
+    requestAnimationFrame(() => ui.host.focus());
   },
 });
 
@@ -533,7 +537,8 @@ let hostKeys: Record<string, string> = {};
 // Rendering-only state that genuinely belongs to the page, not to a session.
 let currentFormError: LocalizedMessage | null = null;
 let passwordDirty = false;
-let panelOpen = false;
+let panelOpen = true;
+let agentPanelOpen = true;
 let terminalTools: TerminalToolsController | undefined;
 let historyPasswordLoading = false;
 let historyPasswordLoadGeneration = 0;
@@ -1295,12 +1300,6 @@ function renderProfiles(): void {
     remove.setAttribute('aria-label', bilingual(`删除 ${displayName}`, `Delete ${displayName}`));
     remove.textContent = '\u00d7';
     card.append(main, remove);
-    // 双击左侧面板的主机卡片（非删除按钮）直接连接，在新页签打开终端。
-    card.addEventListener('dblclick', (dblEvent) => {
-      const target = dblEvent.target as HTMLElement | null;
-      if (target?.closest('[data-delete-profile]')) return;
-      void applyProfile(profile).then(() => void connect());
-    });
     ui.profileList.append(card);
   }
 }
@@ -1419,8 +1418,6 @@ function setState(state: ConnectionState, label?: string): void {
   renderConnectControl();
   renderSessionTabs();
   terminalTools?.setConnected(state === 'connected');
-  // 连接成功后自动收起左侧连接面板，把屏幕留给终端。
-  if (state === 'connected') setPanelOpen(false);
 }
 
 function event(message: string, category = 'session', error = false, alternate?: string): void {
@@ -1510,12 +1507,24 @@ function setPanelOpen(open: boolean): void {
   ui.panel.inert = !view.expanded;
   ui.panel.setAttribute('aria-hidden', String(!view.expanded));
   ui.panelToggle.setAttribute('aria-expanded', String(view.expanded));
+  document.querySelector<HTMLElement>('#app-shell')?.classList.toggle('host-sidebar-open', view.expanded);
   const toggleLabel = view.expanded
     ? bilingual('折叠连接面板', 'Collapse connection panel')
     : bilingual('展开连接面板', 'Expand connection panel');
   ui.panelToggle.setAttribute('aria-label', toggleLabel);
   ui.panelToggle.title = toggleLabel;
   ui.panelScrim.hidden = !view.scrimVisible;
+  requestAnimationFrame(() => fitTerminal(true));
+}
+
+function setAgentPanelOpen(open: boolean): void {
+  agentPanelOpen = open;
+  ui.agentPanel.classList.toggle('open', open);
+  ui.agentPanel.inert = !open;
+  ui.agentPanel.setAttribute('aria-hidden', String(!open));
+  ui.agentToggle.setAttribute('aria-expanded', String(open));
+  ui.agentToggle.setAttribute('aria-label', open ? bilingual('折叠 AI 助手', 'Collapse AI assistant') : bilingual('展开 AI 助手', 'Expand AI assistant'));
+  document.querySelector<HTMLElement>('#app-shell')?.classList.toggle('agent-sidebar-open', open);
   requestAnimationFrame(() => fitTerminal(true));
 }
 
@@ -1608,7 +1617,6 @@ function markReady(session: SessionContext, message = bilingual('交互式 Shell
   // stops here — it is already connected and must not repaint someone else's UI.
   if (!isFront(session)) return;
   invalidateHistoryPasswordLoad();
-  setPanelOpen(false);
   profileSaveTask = saveConnectedProfile().catch(() => {
     toast(bilingual('连接成功，但无法更新历史记录。', 'Connected, but the history could not be updated.'), 'error');
   });
@@ -2538,6 +2546,11 @@ function renderSessionHeader(session: SessionContext = ctx): void {
   const label = session.targetLabel || bilingual('无活动会话', 'No active session');
   const name = profile?.name.trim();
   ui.sessionTitle.textContent = name ? `${name} · ${label}` : label;
+  ui.agentContextLabel.textContent = profile?.name.trim()
+    ? bilingual(`当前主机：${profile.name.trim()}`, `Current host: ${profile.name.trim()}`)
+    : session.targetLabel
+      ? session.targetLabel
+      : bilingual('选择主机后可用于当前 SSH 会话', 'Select a host to use the current SSH session');
 
   const flag = ui.sessionFlag;
   flag.replaceChildren();
@@ -2852,7 +2865,7 @@ ui.profileList.addEventListener('click', (clickEvent) => {
   }
   const card = target.closest<HTMLElement>('[data-profile-id]');
   const profile = profiles.find((item) => item.id === card?.dataset.profileId);
-  if (profile) void applyProfile(profile).catch((error) => toast(error instanceof Error ? error.message : '读取凭据失败。', 'error'));
+  if (profile) void applyProfile(profile).then(() => void connect()).catch((error) => toast(error instanceof Error ? error.message : '读取凭据失败。', 'error'));
 });
 ui.panelToggle.addEventListener('click', () => {
   const opening = !panelOpen;
@@ -2866,6 +2879,64 @@ ui.panelScrim.addEventListener('click', () => {
   setPanelOpen(false);
   ui.panelToggle.focus();
 });
+ui.agentToggle.addEventListener('click', () => setAgentPanelOpen(!agentPanelOpen));
+ui.agentClose.addEventListener('click', () => {
+  setAgentPanelOpen(false);
+  ui.agentToggle.focus();
+});
+const aiMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
+function appendAgentMessage(role: 'user' | 'assistant', content: string): void {
+  ui.agentConversation.querySelector('.agent-empty')?.remove();
+  const message = document.createElement('article');
+  message.className = `agent-message ${role}`;
+  const roleLabel = document.createElement('span');
+  roleLabel.className = 'agent-message-role';
+  roleLabel.textContent = role === 'user' ? '你' : 'AI';
+  const body = document.createElement('div');
+  body.className = 'agent-message-body';
+  body.textContent = content;
+  message.append(roleLabel, body);
+  ui.agentConversation.append(message);
+  ui.agentConversation.scrollTop = ui.agentConversation.scrollHeight;
+}
+ui.agentComposer.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (ui.agentSend.disabled) return;
+  let enabled = false;
+  try { enabled = localStorage.getItem('edgessh.ai.enabled') === 'true'; } catch { /* */ }
+  const text = ui.agentInput.value.trim();
+  if (!text) return;
+  if (!enabled) {
+    appendAgentMessage('assistant', 'AI 助手尚未启用。请在“设置 → AI 助手”中启用并保存。');
+    return;
+  }
+  appendAgentMessage('user', text);
+  ui.agentInput.value = '';
+  ui.agentSend.disabled = true;
+  aiMessages.push({ role: 'user', content: text });
+  try {
+    const model = (() => { try { return localStorage.getItem('edgessh.ai.model') || undefined; } catch { return undefined; } })();
+    const context = ui.sessionTitle.textContent?.trim();
+    const messages = context && context !== '无活动会话'
+      ? [{ role: 'system' as const, content: `当前 SSH 主机上下文：${context}` }, ...aiMessages]
+      : aiMessages;
+    const response = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages }),
+    });
+    const payload = await response.json() as { content?: string; error?: string };
+    if (!response.ok) throw new Error(payload.error || 'AI 请求失败');
+    aiMessages.push({ role: 'assistant', content: payload.content || '' });
+    appendAgentMessage('assistant', payload.content || '');
+  } catch (error) {
+    appendAgentMessage('assistant', error instanceof Error ? error.message : 'AI 请求失败');
+  } finally {
+    ui.agentSend.disabled = false;
+  }
+});
+window.addEventListener('edge-open-agent', () => setAgentPanelOpen(true));
+window.addEventListener('edge-open-monitor', () => ui.processManagerTab.click());
 ui.emptyConnect.addEventListener('click', () => {
   setPanelOpen(true);
   requestAnimationFrame(() => ui.host.focus());
@@ -3124,6 +3195,7 @@ async function initialize(): Promise<void> {
   if (versionEl) versionEl.textContent = `v${__APP_VERSION__} · build ${__APP_BUILD_TIME__}`;
   renderProfiles();
   setPanelOpen(panelOpen);
+  setAgentPanelOpen(agentPanelOpen);
   setAuthMethod('password');
   setState('idle');
   setWorkspaceTab(null);
@@ -3174,11 +3246,6 @@ async function initialize(): Promise<void> {
     newSession: async (host) => {
       await applyProfile(host);
       await connect({ newSession: true });
-    },
-    quickConnect: () => {
-      clearForm();
-      setPanelOpen(true);
-      requestAnimationFrame(() => { fitTerminal(false); ui.host.focus(); });
     },
     leaveWorkspace: () => {
       detachSession();

@@ -44,6 +44,16 @@
         </div>
 
         <div class="topbar-actions">
+          <button
+            id="agent-toggle"
+            class="icon-button"
+            type="button"
+            aria-label="打开 AI 助手"
+            aria-controls="agent-panel"
+            aria-expanded="true"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3Z" /><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15ZM5 12l.7 1.3L7 14l-1.3.7L5 16l-.7-1.3L3 14l1.3-.7L5 12Z" /></svg>
+          </button>
           <button id="language-toggle" class="icon-button" type="button" aria-label="切换到英文" title="切换到英文" data-language="zh-CN">
             <span class="language-icon" aria-hidden="true"><span>中</span><span>E</span></span>
           </button>
@@ -560,6 +570,34 @@
             </div>
           </section>
         </main>
+        <aside id="agent-panel" class="agent-panel open" aria-label="AI 助手">
+          <header class="agent-panel-header">
+            <div>
+              <p class="eyebrow">AI ASSISTANT</p>
+              <h2>AI 助手</h2>
+            </div>
+            <button id="agent-panel-close" class="icon-button" type="button" aria-label="关闭 AI 助手">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="agent-context">
+            <span class="agent-context-dot"></span>
+            <span id="agent-context-label">选择主机后可用于当前 SSH 会话</span>
+          </div>
+          <div class="agent-conversation" aria-live="polite">
+            <div class="agent-empty">
+              <span class="agent-empty-icon" aria-hidden="true">&gt;_</span>
+              <strong>AI 正在等待接入</strong>
+              <p>这里将承载与当前主机、日志和终端上下文相关的对话。</p>
+            </div>
+          </div>
+          <form id="agent-composer" class="agent-composer" onsubmit="return false">
+            <textarea id="agent-input" aria-label="发送给 AI 助手" placeholder="向 AI 描述当前主机的任务…" rows="3"></textarea>
+            <button id="agent-send" type="submit" aria-label="发送">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+            </button>
+          </form>
+        </aside>
       </div>
 
       <div id="toast-region" class="toast-region" aria-live="polite"></div>
