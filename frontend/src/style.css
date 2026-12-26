@@ -279,10 +279,6 @@ button:disabled {
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
-#panel-toggle {
-  display: grid;
-}
-
 .icon-button:hover {
   background: var(--surface-2);
   color: var(--text);
@@ -433,6 +429,11 @@ button:disabled {
 }
 
 .app-shell {
+  --host-pane-width: 280px;
+  --agent-pane-width: 340px;
+  position: relative;
+  /* 栏内的层级只在本区域内比较，顶栏展开的下拉面板始终盖在三栏之上。 */
+  isolation: isolate;
   display: grid;
   height: calc(100% - var(--topbar-height));
   grid-template-columns: minmax(0, 1fr);
@@ -440,15 +441,15 @@ button:disabled {
 
 @media (min-width: 761px) {
   .app-shell.host-sidebar-open {
-    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-columns: var(--host-pane-width) minmax(0, 1fr);
   }
 
   .app-shell.host-sidebar-open.agent-sidebar-open {
-    grid-template-columns: 300px minmax(0, 1fr) 330px;
+    grid-template-columns: var(--host-pane-width) minmax(0, 1fr) var(--agent-pane-width);
   }
 
   .app-shell.agent-sidebar-open:not(.host-sidebar-open) {
-    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-columns: minmax(0, 1fr) var(--agent-pane-width);
   }
 
   .app-shell.host-sidebar-open .connection-panel {
@@ -456,7 +457,7 @@ button:disabled {
     top: auto;
     bottom: auto;
     z-index: 1;
-    width: 300px;
+    width: auto;
     height: 100%;
     transform: none;
     box-shadow: none;
@@ -465,6 +466,154 @@ button:disabled {
   .app-shell.host-sidebar-open .panel-scrim {
     display: none;
   }
+
+  .app-shell:not(.host-sidebar-open) .connection-panel {
+    display: none;
+  }
+
+  /* 三栏是同一块面板：边距和圆角只在外框上，栏与栏之间只用 1px 分隔线。 */
+  .app-shell {
+    height: calc(100% - var(--topbar-height) - 24px);
+    margin: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+
+  .app-shell .workspace {
+    padding: 0;
+  }
+
+  .app-shell .terminal-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .app-shell.host-sidebar-open .pane-resizer[data-pane-resizer="host"],
+  .app-shell.agent-sidebar-open .pane-resizer[data-pane-resizer="agent"] {
+    display: block;
+  }
+}
+
+.pane-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 20;
+  display: none;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-resizer[data-pane-resizer="host"] {
+  left: calc(var(--host-pane-width) - 4px);
+}
+
+.pane-resizer[data-pane-resizer="agent"] {
+  right: calc(var(--agent-pane-width) - 4px);
+}
+
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  transition: background 120ms ease, width 120ms ease, left 120ms ease;
+}
+
+.pane-resizer:hover::after,
+.pane-resizer:focus-visible::after,
+.pane-resizer.active::after {
+  left: 2px;
+  width: 3px;
+  background: var(--accent);
+}
+
+.pane-resizer:focus-visible {
+  outline: none;
+}
+
+body.pane-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.pane-resizing .terminal-stage {
+  pointer-events: none;
+}
+
+.pane-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 42px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pane-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.pane-icon-button {
+  display: grid;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.pane-icon-button:hover,
+.pane-icon-button:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.pane-icon-button[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+.pane-icon-button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.terminal-toolbar .pane-icon-button {
+  color: var(--term-muted);
+}
+
+.terminal-toolbar .pane-icon-button:hover,
+.terminal-toolbar .pane-icon-button:focus-visible {
+  background: color-mix(in srgb, var(--term-muted) 16%, transparent);
+  color: var(--text);
+}
+
+.terminal-toolbar .pane-icon-button[aria-expanded="true"] {
+  color: var(--accent);
 }
 
 .connection-panel {
@@ -474,10 +623,11 @@ button:disabled {
   left: 0;
   z-index: 50;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   width: min(90vw, 350px);
-  padding: 24px 20px max(24px, env(safe-area-inset-bottom));
+  padding: 0 0 env(safe-area-inset-bottom);
   border-right: 1px solid var(--border);
   background: var(--panel);
   box-shadow: var(--shadow);
@@ -511,20 +661,6 @@ button:disabled {
 
 .agent-panel.open {
   transform: translateX(0);
-}
-
-.agent-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 72px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.agent-panel-header h2 {
-  margin: 2px 0 0;
-  font-size: 16px;
 }
 
 .agent-context {
@@ -663,7 +799,7 @@ button:disabled {
     top: auto;
     right: auto;
     bottom: auto;
-    width: 330px;
+    width: auto;
     height: 100%;
     transform: none;
     box-shadow: none;
@@ -901,12 +1037,20 @@ button:disabled {
 }
 
 .connection-panel .profiles-section {
+  flex: 1 1 auto;
+  min-height: 0;
   margin-bottom: 0;
+  overflow-y: auto;
+  padding: 10px;
 }
 
 .connection-panel .profile-list {
   max-height: none;
   overflow-y: visible;
+}
+
+.connection-panel .privacy-note {
+  display: none;
 }
 
 .field-grid {
@@ -1564,6 +1708,7 @@ button:disabled {
 
 .terminal-toolbar {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 12px;
   padding: 0 11px;
@@ -3288,6 +3433,45 @@ button:disabled {
   }
 }
 
+/* 两侧栏会吃掉宽度，工具栏按终端区本身的宽度降级，而不是按窗口宽度。 */
+.terminal-pane {
+  container-type: inline-size;
+}
+
+@container (max-width: 1460px) {
+  .resource-metric progress {
+    display: none;
+  }
+}
+
+@container (max-width: 1040px) {
+  .session-metrics {
+    display: none;
+  }
+
+  .resource-metrics {
+    gap: 5px;
+  }
+
+  .resource-metric {
+    flex-basis: 0;
+  }
+
+  .resource-detail {
+    display: none;
+  }
+
+  .terminal-actions .button-label {
+    display: none;
+  }
+}
+
+@container (max-width: 620px) {
+  .resource-metrics {
+    display: none;
+  }
+}
+
 @media (max-width: 1080px) {
   .session-metrics {
     display: none;
@@ -3324,6 +3508,19 @@ button:disabled {
     height: calc(100% - var(--topbar-height));
   }
 
+  /* 手机只保留终端区：主机切换走顶栏「主机总览」，不提供左右栏。 */
+  #panel-toggle,
+  #agent-toggle,
+  #app .topbar-secondary,
+  #app #language-toggle,
+  #app .app-version,
+  .connection-panel,
+  .agent-panel,
+  .panel-scrim,
+  .pane-resizer {
+    display: none !important;
+  }
+
   .workspace {
     height: 100%;
     padding: 8px;
@@ -3337,6 +3534,13 @@ button:disabled {
   .session-target {
     flex: 0 1 88px;
     gap: 6px;
+  }
+
+  /* 两端的栏位开关必须留在屏幕内，标题和指标让出宽度。 */
+  .session-target,
+  .resource-metrics {
+    min-width: 0;
+    overflow: hidden;
   }
 
   /* 这一档留给标题的空间只够 user@host，国旗让位。 */
@@ -3678,7 +3882,7 @@ button:disabled {
   .connection-panel {
     width: 100vw;
     left: 0;
-    padding: 16px 12px max(24px, env(safe-area-inset-bottom));
+    padding: 0 0 env(safe-area-inset-bottom);
     transform: translateX(-102%);
   }
 

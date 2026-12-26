@@ -10,6 +10,7 @@ import { FilePage } from './file-page';
 import { Snippets } from './snippets';
 import { Keychain, fillKeychainSelect } from './keychain';
 import { resolveConnectionControl, resolveConnectionPanel } from './ui-state';
+import { setupPaneResizers } from './pane-resize';
 import { classifyHostKey, SSH_FINGERPRINT_RE, type HostKeyPrompt } from './host-key';
 import { FileManager, collectFileManagerElements } from './file-manager';
 
@@ -268,6 +269,7 @@ function element<T extends HTMLElement>(id: string): T {
 const ui = {
   panel: element<HTMLElement>('connection-panel'),
   panelToggle: element<HTMLButtonElement>('panel-toggle'),
+  hostPaneCollapse: element<HTMLButtonElement>('host-pane-collapse'),
   panelScrim: element<HTMLButtonElement>('panel-scrim'),
   agentPanel: element<HTMLElement>('agent-panel'),
   agentToggle: element<HTMLButtonElement>('agent-toggle'),
@@ -383,8 +385,7 @@ const sessionTabBar = createSessionTabBar({
     setFrontSession(session);
     void anchor;
     dashboard?.openWorkspace();
-    setPanelOpen(true);
-    requestAnimationFrame(focusHostList);
+    openHostPicker();
   },
 });
 
@@ -540,8 +541,23 @@ let hostKeys: Record<string, string> = {};
 // Rendering-only state that genuinely belongs to the page, not to a session.
 let currentFormError: LocalizedMessage | null = null;
 let passwordDirty = false;
-let panelOpen = true;
-let agentPanelOpen = true;
+const PANES_OPEN_STORAGE_KEY = 'edgessh.layout.panes-open';
+const desktopLayout = window.matchMedia('(min-width: 761px)');
+function loadPanesOpen(): { host: boolean; agent: boolean } {
+  if (!desktopLayout.matches) return { host: false, agent: false };
+  try {
+    const stored = JSON.parse(localStorage.getItem(PANES_OPEN_STORAGE_KEY) ?? 'null') as Record<string, unknown> | null;
+    if (typeof stored?.host === 'boolean' && typeof stored.agent === 'boolean') return { host: stored.host, agent: stored.agent };
+  } catch { /* Storage can be disabled or hold stale data. */ }
+  return { host: true, agent: true };
+}
+function savePanesOpen(): void {
+  if (!desktopLayout.matches) return;
+  try { localStorage.setItem(PANES_OPEN_STORAGE_KEY, JSON.stringify({ host: panelOpen, agent: agentPanelOpen })); } catch { /* Storage can be disabled. */ }
+}
+const initialPanes = loadPanesOpen();
+let panelOpen = initialPanes.host;
+let agentPanelOpen = initialPanes.agent;
 let terminalTools: TerminalToolsController | undefined;
 let historyPasswordLoading = false;
 let historyPasswordLoadGeneration = 0;
@@ -1505,7 +1521,18 @@ function fitTerminal(send = true): void {
   });
 }
 
+/** 手机端只保留终端区，主机切换走顶栏的「主机总览」。 */
+function openHostPicker(): void {
+  if (desktopLayout.matches) {
+    setPanelOpen(true);
+    requestAnimationFrame(focusHostList);
+  } else {
+    document.querySelector<HTMLButtonElement>('#app .home-back')?.click();
+  }
+}
+
 function setPanelOpen(open: boolean): void {
+  if (!desktopLayout.matches) open = false;
   const view = resolveConnectionPanel(open);
   panelOpen = view.expanded;
   if (!view.expanded && (ctx.state === 'connecting' || ctx.state === 'connected' || ctx.state === 'disconnecting')) {
@@ -1518,8 +1545,8 @@ function setPanelOpen(open: boolean): void {
   ui.panelToggle.setAttribute('aria-expanded', String(view.expanded));
   document.querySelector<HTMLElement>('#app-shell')?.classList.toggle('host-sidebar-open', view.expanded);
   const toggleLabel = view.expanded
-    ? bilingual('折叠连接面板', 'Collapse connection panel')
-    : bilingual('展开连接面板', 'Expand connection panel');
+    ? bilingual('隐藏主机列表', 'Hide host list')
+    : bilingual('显示主机列表', 'Show host list');
   ui.panelToggle.setAttribute('aria-label', toggleLabel);
   ui.panelToggle.title = toggleLabel;
   ui.panelScrim.hidden = !view.scrimVisible;
@@ -1527,12 +1554,15 @@ function setPanelOpen(open: boolean): void {
 }
 
 function setAgentPanelOpen(open: boolean): void {
+  if (!desktopLayout.matches) open = false;
   agentPanelOpen = open;
   ui.agentPanel.classList.toggle('open', open);
   ui.agentPanel.inert = !open;
   ui.agentPanel.setAttribute('aria-hidden', String(!open));
   ui.agentToggle.setAttribute('aria-expanded', String(open));
-  ui.agentToggle.setAttribute('aria-label', open ? bilingual('折叠 AI 助手', 'Collapse AI assistant') : bilingual('展开 AI 助手', 'Expand AI assistant'));
+  const agentLabel = open ? bilingual('隐藏 AI 助手', 'Hide AI assistant') : bilingual('显示 AI 助手', 'Show AI assistant');
+  ui.agentToggle.setAttribute('aria-label', agentLabel);
+  ui.agentToggle.title = agentLabel;
   document.querySelector<HTMLElement>('#app-shell')?.classList.toggle('agent-sidebar-open', open);
   requestAnimationFrame(() => fitTerminal(true));
 }
@@ -2885,16 +2915,32 @@ ui.profileList.addEventListener('click', (clickEvent) => {
 ui.panelToggle.addEventListener('click', () => {
   const opening = !panelOpen;
   setPanelOpen(opening);
+  savePanesOpen();
   if (opening) requestAnimationFrame(focusHostList);
+});
+ui.hostPaneCollapse.addEventListener('click', () => {
+  setPanelOpen(false);
+  savePanesOpen();
+  ui.panelToggle.focus();
 });
 ui.panelScrim.addEventListener('click', () => {
   setPanelOpen(false);
   ui.panelToggle.focus();
 });
-ui.agentToggle.addEventListener('click', () => setAgentPanelOpen(!agentPanelOpen));
+ui.agentToggle.addEventListener('click', () => {
+  setAgentPanelOpen(!agentPanelOpen);
+  savePanesOpen();
+});
 ui.agentClose.addEventListener('click', () => {
   setAgentPanelOpen(false);
+  savePanesOpen();
   ui.agentToggle.focus();
+});
+setupPaneResizers(element<HTMLElement>('app-shell'), () => fitTerminal(true));
+desktopLayout.addEventListener('change', () => {
+  const panes = loadPanesOpen();
+  setPanelOpen(panes.host);
+  setAgentPanelOpen(panes.agent);
 });
 const aiMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
 function appendAgentMessage(role: 'user' | 'assistant', content: string): void {
@@ -2947,10 +2993,7 @@ ui.agentComposer.addEventListener('submit', async (event) => {
     ui.agentSend.disabled = false;
   }
 });
-ui.emptyConnect.addEventListener('click', () => {
-  setPanelOpen(true);
-  requestAnimationFrame(focusHostList);
-});
+ui.emptyConnect.addEventListener('click', openHostPicker);
 ui.reconnectTerminal.addEventListener('click', () => { void reconnectCurrentSession(); });
 function retryStalledReconnects(): void {
   for (const session of sessions.all()) session.reconnectManager?.retryNow();
@@ -3196,7 +3239,7 @@ window.addEventListener('beforeunload', () => {
 });
 
 document.addEventListener('keydown', (keyEvent) => {
-  if (keyEvent.key === 'Escape' && panelOpen && !ui.hostKeyDialog.open) {
+  if (keyEvent.key === 'Escape' && panelOpen && !desktopLayout.matches && !ui.hostKeyDialog.open) {
     setPanelOpen(false);
     ui.panelToggle.focus();
   }

@@ -273,11 +273,11 @@ export class Dashboard {
     });
     document.querySelector('#app .topbar-actions')!.prepend(back);
     const files = document.createElement('button');
-    files.className = 'icon-button home-back'; files.textContent = '文件管理'; files.type = 'button';
+    files.className = 'icon-button home-back topbar-secondary'; files.textContent = '文件管理'; files.type = 'button';
     files.addEventListener('click', () => this.showFiles());
     document.querySelector('#app .topbar-actions')!.prepend(files);
     const forwarding = document.createElement('button');
-    forwarding.className = 'icon-button home-back'; forwarding.textContent = '端口转发'; forwarding.type = 'button';
+    forwarding.className = 'icon-button home-back topbar-secondary'; forwarding.textContent = '端口转发'; forwarding.type = 'button';
     forwarding.addEventListener('click', () => this.showForwarding());
     document.querySelector('#app .topbar-actions')!.append(forwarding);
     this.show();
