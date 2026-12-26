@@ -3,6 +3,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests/browser',
   fullyParallel: true,
+  // 本机只有 4 核且承载其他服务；CI 在工作流里自行指定 --workers。
+  workers: process.env.CI ? undefined : 1,
   use: {
     channel: process.env.PLAYWRIGHT_CHANNEL,
     baseURL: 'http://127.0.0.1:5173',
