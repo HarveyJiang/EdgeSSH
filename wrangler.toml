@@ -3,6 +3,8 @@ main = "src/worker.ts"
 compatibility_date = "2026-07-01"
 workers_dev = true
 preview_urls = false
+# Workers Builds 直接运行 wrangler deploy；保留部署脚本写入的运行时变量，避免被模板覆盖。
+keep_vars = true
 
 # 模板默认使用用户自己的 workers.dev 地址，避免绑定原作者的域名。
 # Actions 可通过 CUSTOM_DOMAIN 配置自定义域名。
