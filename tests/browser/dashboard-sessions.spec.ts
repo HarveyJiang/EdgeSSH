@@ -123,7 +123,7 @@ for (const tier of TIERS) {
       await expect(page.locator('.host-row', { hasText: BETA }).locator('.host-session-badge')).toHaveText('1');
     });
 
-    test('会话中心列出全部会话并标出当前前台', async ({ page }) => {
+    test('会话并入主机菜单：侧栏没有会话中心，主机行菜单标出前台会话', async ({ page }) => {
       const f = await sessionFixture(page);
 
       await page.locator('.connect-host').first().click();
@@ -131,22 +131,24 @@ for (const tier of TIERS) {
       await backToOverview(page);
       await page.locator('.connect-host').nth(1).click();
       await expect.poll(() => f.sockets.length).toBe(2);
+      await backToOverview(page);
 
-      await page.getByRole('button', { name: '← 主机总览' }).click();
-      await page.locator('#rail-sessions').click();
-      const pane = page.locator('#sessions-pane');
-      await expect(pane).toBeVisible();
-      await expect(page.locator('#sessions-total')).toHaveText('2 个会话');
-      await expect(page.locator('.session-card')).toHaveCount(2);
-      // 最后conn 的那条就是前台，会话中心要标出来。
-      await expect(pane.locator('.session-card.current')).toContainText(BETA);
+      await expect(page.locator('#rail-sessions')).toHaveCount(0);
+      await expect(page.locator('#rail-overview #sessions-count')).toHaveText('2');
 
-      // 切换前台：进一次工作台（这就是「切换」的意义），回来后徽标应挪到另一张卡上。
-      await pane.locator('.session-card', { hasText: ALPHA }).getByRole('button', { name: /切换到会话/ }).click();
+      // 最后连的 beta 在前台：它的菜单写「回到工作台」，alpha 的写「切换」。
+      await page.locator('.host-row', { hasText: BETA }).locator('.host-session-badge').click();
+      await expect(page.locator('.session-menu [data-activate]')).toHaveText('回到工作台');
+      await page.keyboard.press('Escape');
+      await alphaRow(page).locator('.host-session-badge').click();
+      const activate = page.locator('.session-menu [data-activate]');
+      await expect(activate).toHaveText('切换');
+      await activate.click();
       await expect(page.locator('#terminal-stage')).toBeVisible();
-      await page.getByRole('button', { name: '← 主机总览' }).click();
-      await page.locator('#rail-sessions').click();
-      await expect(pane.locator('.session-card.current')).toContainText(ALPHA);
+
+      await backToOverview(page);
+      await alphaRow(page).locator('.host-session-badge').click();
+      await expect(page.locator('.session-menu [data-activate]')).toHaveText('回到工作台');
       await expect(page.locator('#session-tabs .session-tab')).toHaveCount(2);
     });
 
@@ -185,11 +187,6 @@ for (const tier of TIERS) {
       await expect(page.locator('.session-menu')).toBeVisible();
       const noOverflow = async (): Promise<boolean> => page.evaluate(() =>
         document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
-      expect(await noOverflow()).toBeTruthy();
-
-      await page.keyboard.press('Escape');
-      await page.locator('#rail-sessions').click();
-      await expect(page.locator('#sessions-pane')).toBeVisible();
       expect(await noOverflow()).toBeTruthy();
     });
   });

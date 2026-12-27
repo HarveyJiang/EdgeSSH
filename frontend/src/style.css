@@ -233,6 +233,16 @@ button:disabled {
   gap: 12px;
 }
 
+/* 顶栏左侧是终端导航（主机总览 / 文件管理 / 端口转发 / 已存片段），右侧只留语言、主题等全局设置。 */
+.topbar-nav {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
 .brand {
   gap: 10px;
   color: var(--text);
@@ -3513,7 +3523,7 @@ body.pane-resizing .terminal-stage {
   #agent-toggle,
   #app .topbar-secondary,
   #app #language-toggle,
-  #app .app-version,
+  #app .brand-name,
   .connection-panel,
   .agent-panel,
   .panel-scrim,

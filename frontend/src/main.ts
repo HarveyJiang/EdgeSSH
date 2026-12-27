@@ -11,11 +11,11 @@ import { Snippets } from './snippets';
 import { Keychain, fillKeychainSelect } from './keychain';
 import { resolveConnectionControl, resolveConnectionPanel } from './ui-state';
 import { setupPaneResizers } from './pane-resize';
+import { activeAIProvider, aiTerminalContextEnabled } from './ai-settings';
+import { buildHostContext, terminalTail } from './ai-context';
 import { classifyHostKey, SSH_FINGERPRINT_RE, type HostKeyPrompt } from './host-key';
 import { FileManager, collectFileManagerElements } from './file-manager';
 
-declare const __APP_VERSION__: string;
-declare const __APP_BUILD_TIME__: string;
 import { FileTree } from './file-tree';
 import { countryFlag } from './flags';
 import { ProcessManager, collectProcessManagerElements, type NetworkSample } from './process-manager';
@@ -1527,7 +1527,7 @@ function openHostPicker(): void {
     setPanelOpen(true);
     requestAnimationFrame(focusHostList);
   } else {
-    document.querySelector<HTMLButtonElement>('#app .home-back')?.click();
+    document.querySelector<HTMLButtonElement>('#home-back')?.click();
   }
 }
 
@@ -2478,7 +2478,7 @@ async function resumeSession(record: RestorableSession): Promise<SessionContext 
 
 /**
  * Reopen what was connected before this page loaded, then stop where we are. The
- * restored sessions turn up in the tab strip and the session centre and the user
+ * restored sessions turn up in the tab strip and the host list badges and the user
  * picks one; a reload must not quietly drop them back into whichever shell was in
  * front, nor dial anything on its own, because nothing here has that authority.
  */
@@ -2943,6 +2943,21 @@ desktopLayout.addEventListener('change', () => {
   setAgentPanelOpen(panes.agent);
 });
 const aiMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
+/** `/api/ai/chat` rejects more than 30 messages, the host context included. */
+const AI_HISTORY_LIMIT = 30;
+
+function aiHostContext(): string {
+  const profile = ctx.targetKey
+    ? profiles.find((candidate) => sessionTargetKey(candidate.host, candidate.port, candidate.username) === ctx.targetKey)
+    : undefined;
+  return buildHostContext({
+    name: profile?.name.trim() || undefined,
+    target: ctx.targetLabel || undefined,
+    state: SESSION_STATE_LABEL[ctx.state].zh,
+    system: profile?.system,
+    output: ctx.targetLabel && aiTerminalContextEnabled() ? terminalTail(ctx.terminal) || undefined : undefined,
+  });
+}
 function appendAgentMessage(role: 'user' | 'assistant', content: string): void {
   ui.agentConversation.querySelector('.agent-empty')?.remove();
   const message = document.createElement('article');
@@ -2973,15 +2988,12 @@ ui.agentComposer.addEventListener('submit', async (event) => {
   ui.agentSend.disabled = true;
   aiMessages.push({ role: 'user', content: text });
   try {
-    const model = (() => { try { return localStorage.getItem('edgessh.ai.model') || undefined; } catch { return undefined; } })();
-    const context = ui.sessionTitle.textContent?.trim();
-    const messages = context && context !== '无活动会话'
-      ? [{ role: 'system' as const, content: `当前 SSH 主机上下文：${context}` }, ...aiMessages]
-      : aiMessages;
+    const providerId = activeAIProvider() ?? undefined;
+    const messages = [{ role: 'system' as const, content: aiHostContext() }, ...aiMessages.slice(-(AI_HISTORY_LIMIT - 1))];
     const response = await fetch('/api/ai/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages }),
+      body: JSON.stringify({ providerId, messages }),
     });
     const payload = await response.json() as { content?: string; error?: string };
     if (!response.ok) throw new Error(payload.error || 'AI 请求失败');
@@ -3251,8 +3263,6 @@ if (storedTheme === 'light' || storedTheme === 'dark') document.documentElement.
 applyTerminalTheme();
 async function initialize(): Promise<void> {
   applyLanguage(currentLanguage);
-  const versionEl = document.getElementById('app-version');
-  if (versionEl) versionEl.textContent = `v${__APP_VERSION__} · build ${__APP_BUILD_TIME__}`;
   renderProfiles();
   setPanelOpen(panelOpen);
   setAgentPanelOpen(agentPanelOpen);
@@ -3290,7 +3300,7 @@ async function initialize(): Promise<void> {
   dashboard = new Dashboard({
     keychain,
     files: filePage,
-    snippets: new Snippets(document.querySelector<HTMLElement>('#app .topbar-actions')!, (snippet) => {
+    snippets: new Snippets(document.getElementById('topbar-nav')!, (snippet) => {
       // 命令编辑器已移除：直接把片段命令发到当前终端。
       sendTerminalData(snippet.command);
     }, () => dashboard?.openWorkspace(), () => dashboard?.showSnippets()),
@@ -3318,7 +3328,7 @@ async function initialize(): Promise<void> {
     activateSession: (id) => activateSession(id),
     closeSession: (id) => {
       const session = sessions.get(id);
-      if (session) closeSession(session, bilingual('会话已从会话中心断开', 'Session disconnected from the session centre'));
+      if (session) closeSession(session, bilingual('会话已从主机列表断开', 'Session disconnected from the host list'));
     },
   });
   await dashboard.start();

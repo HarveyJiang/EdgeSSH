@@ -11,7 +11,7 @@ export class Snippets {
   private readonly store = new SnippetStore();
   private readonly panel: SnippetPanel;
 
-  constructor(topbarActions: HTMLElement, use: (snippet: Snippet) => void, openTerminal: () => void, openLibrary: () => void) {
+  constructor(topbarNav: HTMLElement, use: (snippet: Snippet) => void, openTerminal: () => void, openLibrary: () => void) {
     const editor = new SnippetEditor(this.store);
     this.page.id = 'snippets-page';
     this.page.className = 'snippet-page snippet-surface';
@@ -23,7 +23,7 @@ export class Snippets {
       <button type="button" class="snippet-open-terminal">打开 SSH 终端 ↗</button></header>`;
     this.page.querySelector('.snippet-open-terminal')!.addEventListener('click', openTerminal);
     this.page.append(new SnippetList(this.store, editor).root);
-    // 入口放在顶栏「文件管理 / 端口转发」这一排，面板挂在这一行下方，不再浮在终端上。
+    // 入口排在顶栏左侧「文件管理 / 端口转发」之后，面板挂在这一行下方，不再浮在终端上。
     const menu = document.createElement('div');
     menu.className = 'snippet-menu';
     const toggle = document.createElement('button');
@@ -34,7 +34,7 @@ export class Snippets {
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', 'snippet-panel');
     menu.append(toggle);
-    topbarActions.prepend(menu);
+    topbarNav.append(menu);
     this.panel = new SnippetPanel(menu, this.store, editor, use, openLibrary);
     toggle.addEventListener('click', () => this.panel.toggle());
     // Once open the panel covers the shell, so anything outside it — or Esc —

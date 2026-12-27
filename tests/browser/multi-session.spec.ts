@@ -162,11 +162,10 @@ test('会话总数到上限后拒绝新主机，并告诉用户先断开', async
   await expect.poll(() => f.sockets.length).toBe(10);
 
   // 断开一条之后马上又有位置。
-  await page.locator('#rail-sessions').click();
-  await page.locator('.session-card').first().locator('[data-disconnect]').click();
+  await page.locator('.host-session-badge').first().click();
+  await page.locator('.session-menu [data-disconnect]').first().click();
   await page.locator('#session-disconnect-confirm').click();
   await expect.poll(() => f.closes.filter((code) => code !== undefined).length).toBe(1);
-  await page.locator('#rail-overview').click();
   // 会话退出是异步的：等计数真的掉下来，才算腾出了配额。
   await expect(page.locator('#sessions-count')).toHaveText('9');
   await connectIndex(page, 10);

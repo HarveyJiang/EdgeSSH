@@ -16,10 +16,46 @@ async function dashboardFixture(page: Page) {
     if (path === '/api/hosts') return route.fulfill({ json: { hosts: [host] } });
     if (path.endsWith('/credentials')) return route.fulfill({ json: { password: 'test-password' } });
     if (path === '/api/session') return route.fulfill({ json: { ticket: 'test-ticket', sessionId: 'test-session' } });
+    if (path === '/api/ai/providers') return route.fulfill({ json: { providers: [] } });
+    if (path === '/api/ai/status') return route.fulfill({ json: { available: false, model: null } });
     return route.fulfill({ json: {} });
   });
   await page.goto('/');
 }
+
+test('我的主机默认卡片展示，可切到列表并在刷新后保持', async ({ page }) => {
+  await dashboardFixture(page);
+  const list = page.locator('#host-list');
+  const cards = page.locator('[data-host-view="cards"]');
+  const rows = page.locator('[data-host-view="list"]');
+  await expect(page.locator('.host-row')).toHaveCount(1);
+  await expect(list).toHaveClass(/is-cards/);
+  await expect(cards).toHaveAttribute('aria-pressed', 'true');
+
+  await rows.click();
+  await expect(list).not.toHaveClass(/is-cards/);
+  await expect(rows).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards).toHaveAttribute('aria-pressed', 'false');
+
+  await page.reload();
+  await expect(page.locator('.host-row')).toHaveCount(1);
+  await expect(list).not.toHaveClass(/is-cards/);
+
+  await cards.click();
+  await expect(list).toHaveClass(/is-cards/);
+  await expect(page.locator('.host-row .connect-host')).toBeVisible();
+});
+
+test('终端顶栏左侧放导航，右侧只留全局设置；版本号只在我的主机页脚', async ({ page, isMobile }) => {
+  test.skip(isMobile, '手机端隐藏文件管理和端口转发');
+  await dashboardFixture(page);
+  await expect(page.locator('#dashboard .home-footer #app-version')).toHaveText(/^v\S+ · build \d+$/);
+  await page.locator('.connect-host').click();
+  await expect(page.locator('#app')).toBeVisible();
+  await expect(page.locator('#topbar-nav .home-back')).toHaveText(['← 主机总览', '文件管理', '端口转发', '快捷命令指令']);
+  await expect(page.locator('#app .topbar-actions .home-back')).toHaveCount(0);
+  await expect(page.locator('#app #app-version')).toHaveCount(0);
+});
 
 test('手机端只保留终端区，不显示左右栏和栏位开关', async ({ page, isMobile }) => {
   test.skip(!isMobile, '仅核验手机布局');
@@ -96,7 +132,33 @@ test('设置菜单可打开 AI 助手配置', async ({ page }) => {
   await expect(page.locator('#settings-pane')).toBeVisible();
   await page.locator('[data-settings-target="ai"]').click();
   await expect(page.locator('[data-settings-section="ai"]')).toBeVisible();
-  await expect(page.locator('#ai-model')).toBeVisible();
+  await expect(page.locator('[data-settings-section="general"]')).toBeHidden();
+  await expect(page.locator('#ai-config-status')).toContainText('新增配置');
+
+  await page.getByRole('button', { name: '＋ 新增配置' }).click();
+  await expect(page.locator('#ai-form-title')).toHaveText('新增配置');
+  for (const label of ['配置名称', '提供商', 'API Key', 'Endpoint', '默认模型', '上下文窗口']) {
+    await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+  }
+  await expect(page.locator('[data-api="chat"]')).toHaveAttribute('aria-checked', 'true');
+
+  // 选厂商会带出它的地址和接口类型。
+  await page.getByLabel('提供商', { exact: true }).selectOption('anthropic');
+  await expect(page.getByLabel('Endpoint', { exact: true })).toHaveValue('https://api.anthropic.com/v1');
+  await expect(page.locator('[data-api="messages"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByLabel('配置名称', { exact: true })).toHaveValue('Anthropic');
+
+  await page.getByRole('button', { name: '＋ 添加请求头' }).click();
+  await expect(page.getByLabel('请求头名称')).toBeVisible();
+
+  const key = page.getByLabel('API Key', { exact: true });
+  await expect(key).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: '显示 API Key' }).click();
+  await expect(key).toHaveAttribute('type', 'text');
+
+  await page.getByRole('button', { name: '← 返回' }).click();
+  await expect(page.locator('#ai-form')).toBeHidden();
+  await expect(page.getByRole('button', { name: '＋ 新增配置' })).toBeVisible();
 });
 
 test('主机列表编辑打开正确弹窗并回填资料', async ({ page }) => {

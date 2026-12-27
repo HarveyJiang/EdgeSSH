@@ -53,13 +53,11 @@ body[data-view='dashboard'] { overflow-y: auto; background: var(--home-bg); }
 .home-account a { color: var(--home-muted) !important; padding: 12px 0; text-decoration: none; }
 .home-layout { display: grid; grid-template-columns: 150px minmax(0, 1fr); min-height: calc(100dvh - 80px); }
 .home-rail { display: flex; flex-direction: column; align-items: stretch; padding: 14px 10px; gap: 4px; border-right: 1px solid var(--home-line); background: var(--home-surface); }
-.rail-brand { height: 54px; display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; padding: 0 8px; background: none; color: var(--home-ink); font-size: 17px; }
-.rail-brand-mark { color: var(--home-accent); font-family: var(--home-mono); font-size: 20px; font-weight: 800; }
 #dashboard .rail-item { min-height: 42px; padding: 8px 10px; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; background: none; color: var(--home-muted); border-radius: 7px; font-size: 12px; white-space: nowrap; }
 #dashboard .rail-item svg { width: 17px; height: 17px; }
 #dashboard .rail-item.selected { color: var(--home-accent-hover); background: var(--home-accent-soft); box-shadow: inset 2px 0 var(--home-accent); }
 #dashboard .rail-item:hover { background: var(--home-bg); color: var(--home-accent); }
-/* 会话中心入口上的红点：有多少条会话还在跑，不用切过去就知道。 */
+/* 「主机」入口上的数字：有多少条会话还在跑，不用切过去就知道。 */
 #dashboard .rail-item { position: relative; }
 .rail-badge {
   position: absolute; top: 8px; right: 10px; min-width: 18px; height: 18px; padding: 0 5px;
@@ -137,6 +135,26 @@ body[data-view='dashboard'] { overflow-y: auto; background: var(--home-bg); }
 #dashboard .host-row-action { padding: 8px 1px; background: none; color: var(--home-muted); font-size: 12px; min-height: 36px; white-space: nowrap; }
 #dashboard .host-row-action:hover { color: var(--home-accent-hover); }
 #dashboard .host-row-action.delete { font-size: 20px; }
+/* 列表一行一台；卡片按宽度自动排列，宽屏上不再拉成一长条。选择器比断点里的行布局规则更具体，切到卡片时整体压过它们。 */
+.hosts-heading-actions { display: flex; align-items: center; gap: 10px; }
+.host-view-toggle { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--home-line); border-radius: 8px; background: var(--home-surface); }
+#dashboard .host-view-toggle button { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; border-radius: 6px; background: none; color: var(--home-muted); }
+#dashboard .host-view-toggle button:hover { color: var(--home-accent-hover); }
+#dashboard .host-view-toggle button[aria-pressed='true'] { background: var(--home-accent-soft); color: var(--home-accent-hover); }
+#dashboard .host-view-toggle svg { width: 16px; height: 16px; }
+.host-list.is-cards .host-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.host-list.is-cards .host-row {
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  grid-template-areas: 'symbol copy edit delete' 'location location location location' 'actions actions actions actions';
+  row-gap: 12px; margin-bottom: 0; padding: 14px;
+}
+.host-list.is-cards .host-row > .host-symbol { grid-area: symbol; }
+.host-list.is-cards .host-row > .host-copy { grid-area: copy; }
+.host-list.is-cards .host-row > .host-location { grid-area: location; width: 100%; }
+.host-list.is-cards .host-row > .host-actions { grid-area: actions; display: flex; }
+.host-list.is-cards .host-row > .host-row-action:not(.delete) { grid-area: edit; }
+.host-list.is-cards .host-row > .host-row-action.delete { grid-area: delete; }
+#dashboard .host-list.is-cards .connect-host { flex: 1 1 auto; }
 .host-list-footer { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--home-line); padding-top: 10px; margin-top: 12px; font-size: 11px; color: var(--home-muted); }
 #dashboard .home-text-button { background: none; color: var(--home-muted); padding: 8px 0; font-size: 12px; white-space: nowrap; }
 #dashboard .home-text-button:hover { color: var(--home-accent-hover); }
@@ -190,9 +208,10 @@ body[data-view='dashboard'] { overflow-y: auto; background: var(--home-bg); }
 .home-footer { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; margin-top: 20px; color: var(--home-muted); font-size: 10px; }
 .home-footer a { text-decoration: none; }
 .home-notice { border: 1px solid var(--home-line); border-left: 3px solid var(--home-accent); background: var(--home-surface); padding: 12px 16px; margin-bottom: 18px; border-radius: 5px; overflow-wrap: anywhere; }
-/* 这些按钮注入的是终端页顶栏（style.css 之后才打包进来），需要更高优先级才能覆盖 .icon-button 的 34px 方形尺寸，
-   否则文字会撑出按钮框压到「中/英」切换上，最右侧的「端口转发」还会溢出屏幕。 */
-.topbar-actions .home-back {
+.home-version { font-family: var(--home-mono); }
+/* 这些按钮注入的是终端页顶栏左侧导航（style.css 之后才打包进来），需要更高优先级才能覆盖 .icon-button 的 34px 方形尺寸，
+   否则文字会撑出按钮框互相重叠。 */
+.topbar-nav .home-back {
   width: auto;
   min-width: 0;
   padding-inline: 10px;
@@ -285,36 +304,6 @@ body[data-view='dashboard'] { overflow-y: auto; background: var(--home-bg); }
   #dashboard .host-form-grid :is(input, select, textarea), #dashboard .home-search input { font-size: 16px; }
   .home-footer { font-size: 10px; line-height: 1.8; }
 }
-/* 会话中心：会话的居住地。屋里只摆真正开着的那几条，闭合时机与处在 tab 栏一致。 */
-.sessions-page { padding: 36px 32px 20px; width: 100%; max-width: 1450px; margin-inline: auto; min-width: 0; }
-.sessions-page[hidden] { display: none; }
-#dashboard .sessions-page .home-eyebrow { margin: 0; }
-.session-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.session-card { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--home-line); border-radius: 9px; padding: 16px 18px; background: var(--home-surface); }
-.session-card.current { border-color: var(--home-accent); box-shadow: inset 3px 0 var(--home-accent); }
-.session-card-heading { display: flex; align-items: center; gap: 10px; }
-.session-card-heading strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.session-state { font-size: 11px; color: var(--home-muted); white-space: nowrap; }
-.session-state.connected { color: var(--home-success); }
-.session-state.connecting, .session-state.disconnecting { color: #b54708; }
-.session-state.error { color: var(--home-danger); }
-.session-current-tag { margin-left: auto; padding: 2px 7px; border-radius: 10px; background: var(--home-accent-soft); color: var(--home-accent-hover); font-size: 10px; white-space: nowrap; }
-.session-card-meta { font-size: 11px; color: var(--home-muted); font-family: var(--home-mono); overflow-wrap: anywhere; }
-.session-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
-.session-card-actions .home-button { min-height: 34px; font-size: 12px; }
-/* 会话中心顶部的「目标主机」下拉 + 连接按钮：连接/重连都走这里，不用翻到主机列表。 */
-.sessions-connect { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border: 1px solid var(--home-line); border-radius: 10px; background: var(--home-surface); }
-.sessions-connect-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 9px; background: var(--home-accent-soft); color: var(--home-accent-hover); flex-shrink: 0; }
-.sessions-host-field { display: flex; flex-direction: column; gap: 6px; flex: 1; max-width: 510px; min-width: 0; color: var(--home-muted); font-size: 12px; }
-.sessions-host-field select { width: 100%; min-width: 0; height: 42px; padding: 0 32px 0 12px; color: var(--home-ink); background: var(--home-bg); border: 1px solid var(--home-line); border-radius: 6px; font: 13px var(--home-mono); }
-.sessions-connect-hint { margin-left: auto; font-size: 12px; color: var(--home-muted); text-align: right; }
-#dashboard .sessions-host-field select { font-size: 16px; }
-@media (max-width: 1100px) {
-  .sessions-page { padding: 24px; }
-  .sessions-connect { flex-wrap: wrap; }
-  .sessions-host-field { flex-basis: calc(100% - 64px); }
-  .sessions-connect-hint { margin-left: 0; flex-basis: 100%; text-align: left; }
-}
 @media (prefers-reduced-motion: reduce) { #dashboard * { transition: none !important; } }
 
 .settings-page { display: grid; grid-template-columns: 210px minmax(0, 1fr); width: 100%; min-height: calc(100dvh - 80px); background: var(--home-surface); }
@@ -326,33 +315,70 @@ body[data-view='dashboard'] { overflow-y: auto; background: var(--home-bg); }
 #dashboard .settings-nav-item { min-height: 40px; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 7px; background: none; color: var(--home-muted); font-size: 12px; text-align: left; }
 #dashboard .settings-nav-item svg { width: 16px; height: 16px; }
 #dashboard .settings-nav-item.selected { background: var(--home-accent-soft); color: var(--home-accent-hover); }
-.settings-main { max-width: 780px; padding: 34px 42px; }
+.settings-main { max-width: 980px; padding: 34px 42px; }
 .settings-section { border-bottom: 1px solid var(--home-line); padding: 0 0 24px; margin-bottom: 24px; }
 .settings-section h2 { margin: 0 0 18px; font-size: 22px; }
 .settings-row { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--home-line); }
 .settings-row strong, .settings-row small { display: block; }
 .settings-row small { margin-top: 3px; color: var(--home-muted); }
 .settings-row input[role='switch'] { width: 38px; height: 22px; accent-color: #12a66a; }
-.settings-field { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 52px; }
-.settings-field input, .settings-field select { height: 38px; border: 1px solid var(--home-line); border-radius: 7px; background: var(--home-bg); color: var(--home-ink); padding: 0 10px; }
 .settings-status { min-height: 42px; margin: 14px 0; color: var(--home-muted); font-size: 12px; }
+
+/* AI 助手：配置列表 + 新增/编辑表单（左标签、右控件）。 */
+.ai-settings-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.ai-provider-list { display: grid; gap: 8px; margin-top: 18px; }
+.ai-provider-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--home-line); border-radius: 9px; background: var(--home-surface); }
+.ai-provider-item.active { border-color: var(--home-accent); box-shadow: inset 3px 0 var(--home-accent); }
+.ai-provider-pick { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
+.ai-provider-pick input { accent-color: var(--home-accent); flex: 0 0 auto; }
+.ai-provider-pick span { min-width: 0; }
+.ai-provider-pick strong, .ai-provider-pick small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-provider-pick small { margin-top: 3px; color: var(--home-muted); font: 11px var(--home-mono); }
+.ai-provider-tag { padding: 2px 8px; border-radius: 10px; background: var(--home-accent-soft); color: var(--home-accent-hover); font-size: 11px; white-space: nowrap; }
+.ai-form-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.ai-form-top strong { font-size: 14px; }
+.ai-form-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; padding: 9px 0; }
+.ai-form-row > label, .ai-form-label { padding-top: 10px; font-size: 13px; font-weight: 600; }
+.ai-form-row small { display: block; margin-top: 6px; color: var(--home-muted); font-size: 11px; }
+.ai-form :is(input, select) { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--home-line); border-radius: 7px; background: var(--home-surface); color: var(--home-ink); font-size: 13px; }
+.ai-form :is(input, select):focus-visible { outline: 2px solid var(--home-accent-soft); border-color: var(--home-accent); }
+.ai-form select { width: auto; min-width: 160px; }
+.ai-secret { position: relative; }
+.ai-secret input { padding-right: 42px; }
+#dashboard .ai-reveal { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 6px; background: none; color: var(--home-muted); }
+#dashboard .ai-reveal[aria-pressed='true'] { color: var(--home-accent-hover); }
+#dashboard .ai-reveal svg { width: 16px; height: 16px; }
+.ai-headers { display: grid; gap: 8px; }
+.ai-headers:not(:empty) { margin-bottom: 8px; }
+.ai-header-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 34px; gap: 8px; }
+#dashboard .ai-header-remove { height: 38px; padding: 0; border-radius: 7px; background: none; color: var(--home-muted); font-size: 18px; }
+#dashboard .ai-header-remove:hover { color: var(--home-danger); }
+.ai-api-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#dashboard .ai-api-switch button { height: 38px; padding: 0 8px; border: 1px solid var(--home-line); border-radius: 7px; background: var(--home-surface); color: var(--home-ink); font: 12px var(--home-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dashboard .ai-api-switch button[aria-checked='true'] { border-color: var(--home-ink); background: var(--home-bg); font-weight: 700; }
+.ai-model-field { display: flex; gap: 8px; }
+.ai-model-field input { flex: 1; min-width: 0; }
+.ai-model-field .home-button { flex: 0 0 auto; }
+.ai-form-status { margin: 12px 0 0; padding: 10px 12px; border-radius: 7px; background: var(--home-bg); color: var(--home-success); font-size: 12px; overflow-wrap: anywhere; }
+.ai-form-status.is-error { color: var(--home-danger); }
+.ai-form-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+#dashboard .ai-form-actions #ai-delete { margin-right: auto; }
+@media (max-width: 760px) {
+  .ai-form-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ai-form-row > label, .ai-form-label { padding-top: 0; }
+  .ai-api-switch { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* 窄屏时顶栏六个按钮放不下：收紧间距并允许文字按钮收缩（超出部分省略号），保证不越出屏幕。 */
 @media (max-width: 620px) {
   /* 同样要压过 style.css 里的同名基础规则。 */
-  .topbar .topbar-actions { gap: 6px; }
-  .topbar-actions .home-back { flex: 0 1 auto; padding-inline: 7px; font-size: 11px; }
+  .topbar .topbar-actions, .topbar .topbar-nav { gap: 6px; }
+  .topbar .topbar-nav { padding-left: 8px; }
+  .topbar-nav .home-back { flex: 0 1 auto; padding-inline: 7px; font-size: 11px; }
 }
 
-/* 会话 UI 的三档断点：宽屏浮层跟着徽标走，中间档单列，窄屏把它摊平到视口底部。 */
-@media (max-width: 950px) {
-  .sessions-page { padding: 28px 22px 20px; }
-  .session-list { grid-template-columns: minmax(0, 1fr); }
-}
+/* 会话菜单：宽屏浮层跟着徽标走，窄屏把它摊平到视口底部。 */
 @media (max-width: 600px) {
-  .sessions-page { padding: 24px 16px 20px; }
-  .session-card { padding: 14px; }
-  .session-card-actions .home-button { flex: 1 1 auto; min-height: 40px; }
   /* 主机行的列本来就挤，浮层跟着徽标会溢出屏幕：改为通栏贴在视口底部。 */
   .session-menu { position: fixed; top: auto; bottom: 14px; left: 14px; right: 14px; width: auto; z-index: 60; }
   .session-menu-row { display: flex; flex-wrap: wrap; gap: 6px; }

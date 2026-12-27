@@ -8,6 +8,7 @@ import { hostsRoute } from './accounts/hosts';
 import { snippetsRoute } from './accounts/snippets';
 import { keychainRoute } from './accounts/keychain';
 import { forwardRulesRoute } from './accounts/forward-rules';
+import { aiProvidersRoute, normalizeEndpoint, readAIProvider, sendChat, type AIChatMessage, type AIConfig } from './accounts/ai-providers';
 import { apiFailure, json } from './accounts/http';
 import { locateHost } from './accounts/location';
 import { forwardingRoute, trustedForwardRoute } from './forwarding/routes';
@@ -194,42 +195,29 @@ export default {
           model: env.AI_MODEL || null,
         });
       }
+      if (url.pathname.startsWith('/api/ai/providers')) return await aiProvidersRoute(request, env, account!.id, url.pathname);
       if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
-        if (!env.AI_API_KEY || !env.AI_API_URL) return jsonError('AI 服务尚未配置。', 503);
         let body: unknown;
         try { body = await request.json(); } catch { return jsonError('Invalid JSON body', 400); }
         if (!body || typeof body !== 'object' || Array.isArray(body)) return jsonError('Invalid JSON body', 400);
         const raw = body as Record<string, unknown>;
         if (!Array.isArray(raw.messages) || raw.messages.length < 1 || raw.messages.length > 30) return jsonError('Invalid chat messages', 400);
-        const messages = raw.messages.filter((item): item is { role: 'system' | 'user' | 'assistant'; content: string } =>
+        const messages = raw.messages.filter((item): item is AIChatMessage =>
           Boolean(item && typeof item === 'object'
             && ['system', 'user', 'assistant'].includes((item as Record<string, unknown>).role as string)
             && typeof (item as Record<string, unknown>).content === 'string'
             && ((item as Record<string, unknown>).content as string).length <= 16_000));
         if (messages.length !== raw.messages.length) return jsonError('Invalid chat messages', 400);
-        const model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim().slice(0, 100) : (env.AI_MODEL || '');
-        if (!model) return jsonError('AI 模型尚未配置。', 503);
-        const endpoint = env.AI_API_URL.replace(/\/$/, '') + (
-          env.AI_API_URL.includes('/chat/completions') ? '' : '/chat/completions'
-        );
-        let upstream: Response;
-        try {
-          upstream = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${env.AI_API_KEY}`,
-            },
-            body: JSON.stringify({ model, messages }),
-          });
-        } catch { return jsonError('AI 服务不可连接。', 502); }
-        if (!upstream.ok) return jsonError(`AI 服务返回 ${upstream.status}。`, 502);
-        let result: unknown;
-        try { result = await upstream.json(); } catch { return jsonError('AI 服务返回了无效响应。', 502); }
-        const payload = result as { choices?: Array<{ message?: { content?: string } }> };
-        const content = payload.choices?.[0]?.message?.content;
-        if (typeof content !== 'string') return jsonError('AI 服务未返回消息。', 502);
-        return json({ content });
+        const model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim().slice(0, 200) : undefined;
+        // 选了设置里的 AI 配置就用它；否则沿用部署时的 AI_API_* 环境变量。
+        const providerId = typeof raw.providerId === 'string' && /^[a-f0-9-]{36}$/.test(raw.providerId) ? raw.providerId : undefined;
+        let config: AIConfig;
+        if (providerId) config = await readAIProvider(env, account!.id, providerId);
+        else {
+          if (!env.AI_API_KEY || !env.AI_API_URL) return jsonError('AI 服务尚未配置，请在“设置 → AI 助手”中新增配置。', 503);
+          config = { name: 'env', provider: 'custom', apiKey: env.AI_API_KEY, endpoint: normalizeEndpoint(env.AI_API_URL, 'chat'), headers: [], api: 'chat', model: env.AI_MODEL || '' };
+        }
+        return json({ content: await sendChat(config, messages, model) });
       }
       // 转发返回目标网站自己的 CSP，不套主应用 CSP；此路径仍必须先通过管理员认证。
       if (isForwardRequest) return await trustedForwardRoute(request, env, account!.id);

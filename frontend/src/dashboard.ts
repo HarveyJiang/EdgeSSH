@@ -3,9 +3,14 @@ import type { HostGlobe, GlobeView } from './globe';
 import type { FilePage } from './file-page';
 import type { Snippets } from './snippets';
 import { ForwardPage } from './forward-page';
+import { AISettings } from './ai-settings';
 
 /** Remembered shape of the home map; same key family as the session store. */
 const GLOBE_VIEW_KEY = 'edgessh.globe-view.v1';
+const HOST_VIEW_KEY = 'edgessh.host-view.v1';
+declare const __APP_VERSION__: string;
+declare const __APP_BUILD_TIME__: string;
+type HostView = 'list' | 'cards';
 import { createElement, KeyRound } from 'lucide';
 import { Keychain, fillKeychainSelect } from './keychain';
 import { countryFlag } from './flags';
@@ -51,6 +56,8 @@ const icons = {
   shield: '<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/>',
   search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 };
 function icon(name: keyof typeof icons): string { return `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`; }
 
@@ -72,8 +79,6 @@ export class Dashboard {
   private readonly disconnectDialog: HTMLDialogElement;
   private readonly form: HTMLFormElement;
   private readonly forwarding = new ForwardPage();
-  /** Session centre panel — a sibling of the home content, like the files view. */
-  private readonly sessionsView = document.createElement('section');
   private readonly settingsView = document.createElement('section');
   /** Open host badge menu, if any; its DOM lives inside the owning host row. */
   private openMenu?: HTMLElement;
@@ -99,10 +104,8 @@ export class Dashboard {
       </header>
       <div class="home-layout">
         <nav class="home-rail" aria-label="主导航">
-          <button type="button" class="rail-brand" aria-label="EdgeSSH"><span class="rail-brand-mark">&gt;_</span><strong>EdgeSSH</strong></button>
-          <button class="rail-item selected" id="rail-overview" aria-current="page">${icon('server')}<span>主机</span></button>
+          <button class="rail-item selected" id="rail-overview" aria-current="page">${icon('server')}<span>主机</span><span class="rail-badge" id="sessions-count" hidden></span></button>
           <button class="rail-item" id="rail-workspace">${icon('terminal')}<span>终端</span></button>
-          <button class="rail-item" id="rail-sessions">${icon('terminal')}<span>会话中心</span><span class="rail-badge" id="sessions-count" hidden></span></button>
           <button class="rail-item" id="rail-keychain">${icon('shield')}<span>密钥链</span></button>
           <button class="rail-item" id="rail-forward">${icon('forward')}<span>端口转发</span></button>
           <button class="rail-item" id="rail-snippets">${icon('snippets')}<span>已存片段</span></button>
@@ -116,7 +119,15 @@ export class Dashboard {
           <div id="home-notice" class="home-notice" role="status" hidden></div>
           <div class="home-main-grid">
             <section class="hosts-pane" aria-labelledby="hosts-heading">
-              <div class="home-section-heading"><div><p class="home-eyebrow">YOUR INFRASTRUCTURE</p><h1 id="hosts-heading">我的主机</h1><p>安全保存，随处连接。</p></div><button class="home-button" data-add>＋ 添加主机</button></div>
+              <div class="home-section-heading"><div><p class="home-eyebrow">YOUR INFRASTRUCTURE</p><h1 id="hosts-heading">我的主机</h1><p>安全保存，随处连接。</p></div>
+                <div class="hosts-heading-actions">
+                  <div class="host-view-toggle" role="group" aria-label="主机展示方式">
+                    <button type="button" data-host-view="list" aria-pressed="false" aria-label="列表展示" title="列表展示">${icon('list')}</button>
+                    <button type="button" data-host-view="cards" aria-pressed="true" aria-label="卡片展示" title="卡片展示">${icon('grid')}</button>
+                  </div>
+                  <button class="home-button" data-add>＋ 添加主机</button>
+                </div>
+              </div>
               <div class="host-filters" id="host-filters" aria-label="按分组筛选"></div>
               <div id="host-list" class="host-list" aria-live="polite"><p class="home-empty">正在从云端加载主机…</p></div>
               <div class="host-list-footer"><span id="host-total">0 台主机</span><button class="home-text-button" id="refresh-hosts">刷新列表 ↻</button></div>
@@ -131,7 +142,7 @@ export class Dashboard {
           <section class="home-bottom" aria-label="存储与连接信息">
             <div class="storage-note">${icon('shield')}<div><strong>凭据留在你的加密保险箱</strong><p>管理员认证 · D1 加密存储 · 密钥仅在 Worker</p></div><span class="storage-tag">AES-256-GCM</span></div>
           </section>
-          <footer class="home-footer"><span>EdgeSSH / Private workspace</span><span>首次保存时查询公网 IP 位置，失败时仍可连接。</span><a href="https://mappojs.com/" target="_blank" rel="noopener noreferrer">地图数据与灵感来自 Mappo.js</a></footer>
+          <footer class="home-footer"><span>EdgeSSH / Private workspace · <span id="app-version" class="home-version"></span></span><span>首次保存时查询公网 IP 位置，失败时仍可连接。</span><a href="https://mappojs.com/" target="_blank" rel="noopener noreferrer">地图数据与灵感来自 Mappo.js</a></footer>
         </main>
       </div>
       <dialog id="host-editor-dialog" class="host-dialog" aria-labelledby="host-dialog-title">
@@ -170,10 +181,8 @@ export class Dashboard {
           <button class="home-button danger" id="session-disconnect-confirm" type="button">断开会话</button>
         </div>
       </dialog>`;
-    this.buildSessionsView();
     this.buildSettingsView();
     document.body.prepend(this.root);
-    this.get('.home-layout').append(this.sessionsView);
     this.get('.home-layout').append(this.settingsView);
     this.get('.home-layout').append(this.actions.files.root);
     this.get('.home-layout').append(this.actions.snippets.page);
@@ -184,7 +193,6 @@ export class Dashboard {
     this.dialog = this.get<HTMLDialogElement>('#host-editor-dialog');
     this.disconnectDialog = this.get<HTMLDialogElement>('#session-disconnect-dialog');
     this.form = this.get<HTMLFormElement>('#cloud-host-form');
-    this.get('#rail-sessions').addEventListener('click', () => this.showSessions());
     this.get('#rail-workspace').addEventListener('click', () => this.openWorkspace());
     this.get('#rail-settings').addEventListener('click', () => this.showSettings());
     this.get('#session-disconnect-cancel').addEventListener('click', () => this.disconnectDialog.close());
@@ -260,26 +268,35 @@ export class Dashboard {
       const saved = localStorage.getItem(GLOBE_VIEW_KEY);
       if (saved === 'flat' || saved === 'sphere') this.setGlobeView(saved, false);
     } catch { /* 隐私模式下读不到 localStorage，保持默认球体 */ }
+    this.root.querySelectorAll<HTMLButtonElement>('[data-host-view]').forEach((button) => {
+      button.addEventListener('click', () => this.setHostView(button.dataset.hostView === 'list' ? 'list' : 'cards'));
+    });
+    try {
+      const saved = localStorage.getItem(HOST_VIEW_KEY);
+      this.setHostView(saved === 'list' ? 'list' : 'cards', false);
+    } catch { this.setHostView('cards', false); }
     document.addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && this.isHome && !this.dialog.open) {
         event.preventDefault(); this.get<HTMLInputElement>('#host-search').focus();
       }
     });
+    // 终端页顶栏左侧：返回总览在最前，随后是终端相关的页面；已存片段由 Snippets 追加在末尾。
     const back = document.createElement('button');
-    back.className = 'icon-button home-back'; back.textContent = '← 主机总览'; back.type = 'button';
+    back.id = 'home-back'; back.className = 'icon-button home-back'; back.textContent = '← 主机总览'; back.type = 'button';
     back.addEventListener('click', () => {
       if (!this.actions.files.confirmLeave()) return;
       this.actions.leaveWorkspace(); this.show(); void this.refresh();
     });
-    document.querySelector('#app .topbar-actions')!.prepend(back);
     const files = document.createElement('button');
     files.className = 'icon-button home-back topbar-secondary'; files.textContent = '文件管理'; files.type = 'button';
     files.addEventListener('click', () => this.showFiles());
-    document.querySelector('#app .topbar-actions')!.prepend(files);
     const forwarding = document.createElement('button');
     forwarding.className = 'icon-button home-back topbar-secondary'; forwarding.textContent = '端口转发'; forwarding.type = 'button';
     forwarding.addEventListener('click', () => this.showForwarding());
-    document.querySelector('#app .topbar-actions')!.append(forwarding);
+    const nav = document.getElementById('topbar-nav')!;
+    nav.prepend(back);
+    back.after(files, forwarding);
+    this.get('#app-version').textContent = `v${__APP_VERSION__} · build ${__APP_BUILD_TIME__}`;
     this.show();
   }
 
@@ -331,6 +348,14 @@ export class Dashboard {
     try { localStorage.setItem(GLOBE_VIEW_KEY, view); } catch { /* 隐私模式下忽略 */ }
   }
 
+  private setHostView(view: HostView, persist = true): void {
+    this.get('#host-list').classList.toggle('is-cards', view === 'cards');
+    this.root.querySelectorAll<HTMLButtonElement>('[data-host-view]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.hostView === view));
+    });
+    if (persist) try { localStorage.setItem(HOST_VIEW_KEY, view); } catch { /* 隐私模式下忽略 */ }
+  }
+
   setHosts(hosts: CloudHost[]): void {
     this.hosts = hosts;
     this.actions.files.setHosts(hosts);
@@ -340,7 +365,6 @@ export class Dashboard {
     this.globe?.setHosts(hosts);
     this.get('#region-count').textContent = `${new Set(hosts.map((host) => host.location?.countryCode).filter(Boolean)).size} 个国家 / 地区`;
     this.get('#host-total').textContent = `${hosts.length} 台主机 · ${hosts.filter((host) => !host.location).length} 台位置未知`;
-    if (!this.sessionsView.hidden) this.renderSessionsHostPicker();
   }
 
   async refresh(): Promise<void> {
@@ -431,35 +455,18 @@ export class Dashboard {
     this.settingsView.hidden = false;
   }
 
-  showSessions(): void {
-    if (!this.actions.files.confirmLeave()) return;
-    this.hidePages();
-    // 切换视图不会动 SSH；会话中心只是会话的另一块说明牌。
-    this.isHome = false; this.root.hidden = false;
-    this.get('.home-content').hidden = true;
-    document.getElementById('app')!.hidden = true;
-    document.body.dataset.view = 'sessions';
-    this.selectNavigation('rail-sessions');
-    this.globe?.setActive(false);
-    this.sessionsView.hidden = false;
-    this.renderSessionsHostPicker();
-    this.renderSessionList();
-    this.get('#sessions-heading').focus();
-  }
-
-  /** Hide every sibling page, including the session centre. */
+  /** Hide every sibling page. */
   private hidePages(): void {
     this.actions.keychain.hide();
     this.forwarding.hide();
     this.actions.files.hide();
     this.actions.snippets.hide();
     this.closeSessionMenu();
-    this.sessionsView.hidden = true;
     this.settingsView.hidden = true;
   }
 
   // -----------------------------------------------------------------------
-  // Multi-session surfaces: host badge + menu, rail badge, session centre.
+  // Multi-session surfaces: host badge + menu, and the count on the 主机 rail item.
   // The dashboard stays a view — `main.ts` owns the sessions themselves.
   // -----------------------------------------------------------------------
 
@@ -473,7 +480,7 @@ export class Dashboard {
 
   /**
    * A session only knows `user@host:port`; running that back through the host
-   * list is what lets the session centre say "Tokyo production" instead.
+   * list is what lets the session menu say "Tokyo production" instead.
    */
   private sessionTitle(session: SessionSummary): string {
     const match = this.hosts.find((host) => sessionTargetKey(host.host, host.port, host.username) === session.targetKey);
@@ -494,42 +501,11 @@ export class Dashboard {
       // Badges live inside host rows, so keeping them truthful means rebuilding
       // the rows; the menu would otherwise point at a session that is gone.
       if (!this.root.hidden && !this.get('.home-content').hidden) this.renderList();
-      if (!this.sessionsView.hidden) this.renderSessionList();
       if (this.openMenu) {
         if (this.sessionsFor(this.openMenu.dataset.target ?? '').length) this.refreshSessionMenu();
         else this.closeSessionMenu();
       }
     }
-  }
-
-  /**
-   * "会话中心"顶部的「目标主机」下拉 + 连接按钮：断了就从这里点回去，不用翻到
-   * 总览的主机列表里点。下拉只列出真实存在过的云端主机（含分组内名字），
-   * 点连接走 dashboard actions 的同一路径（applyProfile → connect），
-   * 会话中心只是视图，真正的会话归 main.ts 的 SessionManager 所有。
-   */
-  private renderSessionsHostPicker(): void {
-    if (this.sessionsView.hidden) return;
-    const select = this.get<HTMLSelectElement>('#sessions-host');
-    if (!select) return;
-    let optionsHtml = '<option value="">请选择主机</option>';
-    for (const host of this.hosts) {
-      optionsHtml += `<option value="${host.id}">${host.name} · ${host.host}</option>`;
-    }
-    select.innerHTML = optionsHtml;
-    const currentSelect = select.value;
-    if (currentSelect) select.value = currentSelect;
-    const connectButton = document.getElementById('sessions-connect') as HTMLButtonElement | null;
-    if (connectButton) connectButton.disabled = !currentSelect;
-    select.addEventListener('change', () => {
-      const button = document.getElementById('sessions-connect') as HTMLButtonElement | null;
-      if (button) button.disabled = !select.value;
-    });
-    connectButton?.addEventListener('click', () => {
-      const selectedId = select.value;
-      const host = selectedId ? (this.hosts.find((h) => h.id === selectedId) ?? this.hosts.find((h) => h.name === selectedId)) : undefined;
-      if (host) void this.actions.connect(host);
-    });
   }
 
   private renderSessionCount(): void {
@@ -538,55 +514,9 @@ export class Dashboard {
     badge.textContent = String(count);
     badge.hidden = count === 0;
     badge.setAttribute('aria-label', `${count} 个运行中的会话`);
-    this.get('#rail-sessions').title = count ? `${count} 个运行中的会话` : '没有运行中的会话';
-  }
-
-  private renderSessionList(): void {
-    const list = this.get('#session-list');
-    const sessions = this.liveSessions();
-    this.get('#sessions-total').textContent = `${sessions.length} 个会话`;
-    list.replaceChildren();
-    const activeId = this.actions.activeSessionId();
-    if (!sessions.length) {
-      const empty = document.createElement('div'); empty.className = 'home-empty';
-      empty.innerHTML = `${icon('terminal')}<strong></strong><p></p>`;
-      empty.querySelector('strong')!.textContent = '暂无运行中的会话';
-      empty.querySelector('p')!.textContent = '在主机列表点击「连接」，会话会同时出现在这里。';
-      list.append(empty); return;
-    }
-    for (const session of sessions) {
-      const card = document.createElement('article');
-      card.className = session.id === activeId ? 'session-card current' : 'session-card';
-      card.dataset.session = session.id;
-      const heading = document.createElement('div'); heading.className = 'session-card-heading';
-      const label = document.createElement('strong'); label.textContent = this.sessionTitle(session);
-      const state = document.createElement('span');
-      state.className = `session-state ${session.state}`;
-      state.textContent = this.actions.stateLabel(session.state);
-      heading.append(label, state);
-      if (session.id === activeId) {
-        const current = document.createElement('span'); current.className = 'session-current-tag'; current.textContent = '当前';
-        heading.append(current);
-      }
-      const meta = document.createElement('span'); meta.className = 'session-card-meta';
-      const started = new Date(session.startedAt).toLocaleTimeString('zh-CN', { hour12: false });
-      meta.textContent = `${session.label || session.targetKey} · 建立于 ${started}`;
-      const name = this.sessionTitle(session);
-      const actions = document.createElement('div'); actions.className = 'session-card-actions';
-      const activate = document.createElement('button');
-      activate.className = 'home-button'; activate.type = 'button'; activate.textContent = '切换到工作台';
-      activate.dataset.activate = session.id;
-      activate.setAttribute('aria-label', `切换到会话 ${name}`);
-      activate.addEventListener('click', () => this.switchToSession(session.id));
-      const close = document.createElement('button');
-      close.className = 'home-button danger'; close.type = 'button'; close.textContent = '断开';
-      close.dataset.disconnect = session.id;
-      close.setAttribute('aria-label', `断开会话 ${name}`);
-      close.addEventListener('click', () => this.confirmDisconnect(session.id));
-      actions.append(activate, close);
-      card.append(heading, meta, actions);
-      list.append(card);
-    }
+    const rail = this.get('#rail-overview');
+    if (count) rail.title = `${count} 个运行中的会话，点主机行上的数字切换或断开`;
+    else rail.removeAttribute('title');
   }
 
   private switchToSession(id: string): void {
@@ -687,28 +617,6 @@ export class Dashboard {
     this.root.querySelectorAll<HTMLElement>('.host-session-badge').forEach((badge) => badge.setAttribute('aria-expanded', 'false'));
   }
 
-  private buildSessionsView(): void {
-    this.sessionsView.id = 'sessions-pane';
-    this.sessionsView.className = 'sessions-page';
-    this.sessionsView.hidden = true;
-    this.sessionsView.setAttribute('aria-labelledby', 'sessions-heading');
-    this.sessionsView.innerHTML = `
-      <header class="home-section-heading"><div><p class="home-eyebrow">LIVE SESSIONS</p>
-        <h1 id="sessions-heading" tabindex="-1">会话中心</h1>
-        <p>每一条会话各自连着一台主机；切换到工作台查看它，或单独断开。</p></div>
-        <span class="home-eyebrow" id="sessions-total">0 个会话</span></header>
-      <section class="sessions-connect" aria-label="会话中心连接">
-        <span class="sessions-connect-icon">${icon('terminal')}</span>
-        <label class="sessions-host-field" for="sessions-host"><span>目标主机</span>
-          <select id="sessions-host" aria-describedby="sessions-host-hint"><option value="">请选择主机</option></select>
-        </label>
-        <button id="sessions-connect" class="home-button primary" type="button" disabled>连接主机</button>
-        <span id="sessions-connect-hint" class="sessions-connect-hint">使用已保存的 SSH 凭据安全连接</span>
-      </section>
-      <div id="session-list" class="session-list" aria-live="polite"></div>`;
-    this.renderSessionsHostPicker();
-  }
-
   private buildSettingsView(): void {
     this.settingsView.id = 'settings-pane';
     this.settingsView.className = 'settings-page';
@@ -727,14 +635,7 @@ export class Dashboard {
           <label class="settings-row"><span><strong>深色终端面板</strong><small>保存在当前浏览器，不影响 SSH 会话。</small></span><input id="settings-theme" type="checkbox" role="switch"></label>
           <label class="settings-row"><span><strong>关闭宽屏终端后跟随容台宽度</strong><small>窄行会折行以适配屏幕。</small></span><input id="settings-wrap" type="checkbox" role="switch" checked></label>
         </section>
-        <section class="settings-section" data-settings-section="ai">
-          <p class="home-eyebrow">AI ASSISTANT</p><h2>AI 助手</h2>
-          <div class="settings-field"><label for="ai-provider">服务类型</label><select id="ai-provider"><option value="openai-compatible">OpenAI Compatible</option></select></div>
-          <div class="settings-field"><label for="ai-model">模型名称</label><input id="ai-model" type="text" maxlength="100" placeholder="例如 gpt-4.1-mini"></div>
-          <label class="settings-row"><span><strong>启用右侧 AI 助手</strong><small>对话通过部署端的密钥配置发送，不在浏览器保存 API Key。</small></span><input id="ai-enabled" type="checkbox" role="switch"></label>
-          <p id="ai-config-status" class="settings-status">读取服务状态中…</p>
-          <button id="ai-save" class="home-button primary" type="button">保存 AI 设置</button>
-        </section>
+        <section class="settings-section" data-settings-section="ai" hidden></section>
         <section class="settings-section" data-settings-section="about" hidden>
           <p class="home-eyebrow">ABOUT</p><h2>关于 EdgeSSH</h2>
           <p class="settings-status">浏览器中的 SSH、SFTP、主机管理和会话工作台。</p>
@@ -749,40 +650,22 @@ export class Dashboard {
         this.settingsView.querySelectorAll<HTMLElement>('[data-settings-section]').forEach((section) => {
           section.hidden = section.dataset.settingsSection !== target;
         });
+        if (target === 'ai') void aiSettings.load();
       });
     });
 
+    const aiSettings = new AISettings(this.settingsView.querySelector<HTMLElement>('[data-settings-section="ai"]')!);
     const theme = this.settingsView.querySelector<HTMLInputElement>('#settings-theme')!;
     const wrap = this.settingsView.querySelector<HTMLInputElement>('#settings-wrap')!;
-    const aiEnabled = this.settingsView.querySelector<HTMLInputElement>('#ai-enabled')!;
-    const aiModel = this.settingsView.querySelector<HTMLInputElement>('#ai-model')!;
-    const aiStatus = this.settingsView.querySelector<HTMLElement>('#ai-config-status')!;
     theme.checked = document.documentElement.dataset.theme === 'dark';
     theme.addEventListener('change', () => {
       document.documentElement.dataset.theme = theme.checked ? 'dark' : 'light';
       try { localStorage.setItem('workers-webssh.theme', document.documentElement.dataset.theme); } catch { /* */ }
     });
-    try {
-      wrap.checked = localStorage.getItem('edgessh.terminal.wrap') !== 'false';
-      aiEnabled.checked = localStorage.getItem('edgessh.ai.enabled') === 'true';
-      aiModel.value = localStorage.getItem('edgessh.ai.model') || '';
-    } catch { /* */ }
+    try { wrap.checked = localStorage.getItem('edgessh.terminal.wrap') !== 'false'; } catch { /* */ }
     wrap.addEventListener('change', () => {
       try { localStorage.setItem('edgessh.terminal.wrap', String(wrap.checked)); } catch { /* */ }
     });
-    this.settingsView.querySelector<HTMLButtonElement>('#ai-save')!.addEventListener('click', () => {
-      try {
-        localStorage.setItem('edgessh.ai.enabled', String(aiEnabled.checked));
-        localStorage.setItem('edgessh.ai.model', aiModel.value.trim());
-      } catch { /* */ }
-      aiStatus.textContent = aiEnabled.checked ? 'AI 面板已启用；保存后可在右侧发送消息。' : 'AI 面板已关闭。';
-      window.dispatchEvent(new CustomEvent('edge-ai-settings-changed'));
-    });
-    void api<{ available: boolean; model: string | null }>('/api/ai/status').then((status) => {
-      aiStatus.textContent = status.available
-        ? `服务已配置${status.model ? `，默认模型 ${status.model}` : ''}。`
-        : '尚未配置服务端 AI_API_KEY / AI_API_URL；当前可保存界面设置。';
-    }).catch(() => { aiStatus.textContent = '无法读取 AI 服务状态。'; });
   }
 
   private selectNavigation(id: string): void {
@@ -873,7 +756,9 @@ export class Dashboard {
     }
     for (const group of new Set(hosts.map((host) => host.group))) {
       const heading = document.createElement('h3'); heading.className = 'host-group-heading';
-      heading.textContent = `${group} · ${hosts.filter((host) => host.group === group).length}`; list.append(heading);
+      heading.textContent = `${group} · ${hosts.filter((host) => host.group === group).length}`;
+      const members = document.createElement('div'); members.className = 'host-group';
+      list.append(heading, members);
       for (const host of hosts.filter((host) => host.group === group)) {
         const row = document.createElement('article'); row.className = 'host-row';
         const symbol = document.createElement('span'); symbol.className = 'host-symbol';
@@ -943,7 +828,7 @@ export class Dashboard {
           if (target?.closest('button')) return;
           void this.connectHost(host);
         });
-        list.append(row);
+        members.append(row);
       }
     }
     // 徽标是从这里渲染的，所以重画后的快照就已经是最新的了。

@@ -22,13 +22,13 @@
             纯展示，不再跳转：这里原本是 href="/" 的链接，点击会整页导航，
             而 initialize() 末尾的 restorePersistedSessions() 又会把用户自动
             带回工作台 —— 首页一闪而过且渲染不出会话数量。返回首页请用顶栏
-            右侧的「← 主机总览」按钮（走 leaveWorkspace/show/refresh）。
+            左侧导航里的「← 主机总览」按钮（走 leaveWorkspace/show/refresh）。
           -->
           <div class="brand">
             <span class="brand-mark" aria-hidden="true">&gt;_</span>
-            <span><strong>Edge</strong>SSH</span>
-            <span id="app-version" class="app-version" aria-hidden="true"></span>
+            <span class="brand-name"><strong>Edge</strong>SSH</span>
           </div>
+          <nav id="topbar-nav" class="topbar-nav" aria-label="终端导航" data-i18n-aria-label-zh="终端导航" data-i18n-aria-label-en="Terminal navigation"></nav>
         </div>
 
         <div class="topbar-actions">
