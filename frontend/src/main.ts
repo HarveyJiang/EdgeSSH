@@ -4,7 +4,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { createElement, Maximize, Minimize } from 'lucide';
 import { historyKey, historyLabel } from './history';
 import { normalizeHostAddress, sessionTargetKey, sessionTargetLabel } from './session-target';
-import { listHosts, hostCredentials, saveHost, removeHost, updateHostSystem, type CloudHost, type Credentials, type HostSystemInfo } from './cloud-api';
+import { listHosts, hostCredentials, saveHost, updateHostSystem, type CloudHost, type Credentials, type HostSystemInfo } from './cloud-api';
 import { Dashboard } from './dashboard';
 import { FilePage } from './file-page';
 import { Snippets } from './snippets';
@@ -37,9 +37,7 @@ type Translation = readonly [zh: string, en: string];
 
 type SavedProfile = CloudHost & Credentials;
 
-type HistoryMutation =
-  | { kind: 'upsert'; profile: SavedProfile }
-  | { kind: 'delete'; target: string };
+type HistoryMutation = { kind: 'upsert'; profile: SavedProfile };
 
 interface HistoryMutationResult {
   persisted: boolean;
@@ -958,14 +956,9 @@ async function loadProfiles(): Promise<SavedProfile[]> {
 
 async function persistHistoryMutation(mutation: HistoryMutation): Promise<HistoryMutationResult> {
   try {
-    if (mutation.kind === 'upsert') {
-      const profile = mutation.profile;
-      const existing = profiles.find((host) => host.id === profile.id);
-      await saveHost(profile, existing?.id);
-    } else {
-      const profile = profiles.find((host) => passwordContext(host) === mutation.target);
-      if (profile) await removeHost(profile.id);
-    }
+    const profile = mutation.profile;
+    const existing = profiles.find((host) => host.id === profile.id);
+    await saveHost(profile, existing?.id);
     profiles = await loadProfiles();
     return { persisted: true, applied: true };
   } catch {
@@ -1171,24 +1164,6 @@ async function applyProfile(profile: SavedProfile): Promise<void> {
   setState(ctx.state);
 }
 
-function clearForm(): void {
-  historyPasswordLoadGeneration++;
-  historyPasswordLoading = false;
-  ui.form.reset();
-  clearCredentials();
-  ui.profileId.value = '';
-  ui.port.value = '22';
-  ui.username.value = 'root';
-  ui.termType.value = 'xterm-256color';
-  ui.encoding.value = 'utf-8';
-  ui.fingerprint.value = '';
-  ui.formError.hidden = true;
-  currentFormError = null;
-  setAuthMethod('password');
-  setState(ctx.state);
-  renderProfiles();
-}
-
 async function saveConnectedProfile(): Promise<void> {
   if (!ctx.pendingHistory || ctx.pendingHistory.generation !== ctx.generation) return;
   const operation = ctx.pendingHistory;
@@ -1227,21 +1202,6 @@ async function saveConnectedProfile(): Promise<void> {
   renderProfiles();
   if (!result.applied) return;
   toast(bilingual('主机已加密保存至云端。', 'Host encrypted and saved to the cloud.'));
-}
-
-async function deleteProfile(id: string): Promise<void> {
-  const removed = profiles.find((profile) => profile.id === id);
-  if (!removed) return;
-  const target = passwordContext(removed);
-  latestHistoryMutation.set(target, ++historyMutationSequence);
-  const result = await persistHistoryMutation({ kind: 'delete', target });
-  if (!result.persisted) {
-    renderProfiles();
-    toast(bilingual('无法删除此历史记录。', 'This history entry could not be deleted.'), 'error');
-    return;
-  }
-  if (targetKey() === target) clearForm();
-  else renderProfiles();
 }
 
 function renderProfiles(): void {
@@ -1301,14 +1261,7 @@ function renderProfiles(): void {
     lastConnected.textContent = bilingual(`最后连接：${formattedTime}`, `Last connected: ${formattedTime}`);
     copy.append(name, address, lastConnected);
     main.append(region, copy);
-
-    const remove = document.createElement('button');
-    remove.className = 'profile-delete';
-    remove.type = 'button';
-    remove.dataset.deleteProfile = profile.id;
-    remove.setAttribute('aria-label', bilingual(`删除 ${displayName}`, `Delete ${displayName}`));
-    remove.textContent = '\u00d7';
-    card.append(main, remove);
+    card.append(main);
     ui.profileList.append(card);
   }
 }
@@ -2884,16 +2837,6 @@ ui.keyFile.addEventListener('change', async () => {
 });
 ui.profileList.addEventListener('click', (clickEvent) => {
   const target = clickEvent.target as HTMLElement;
-  const deleteButton = target.closest<HTMLElement>('[data-delete-profile]');
-  if (deleteButton?.dataset.deleteProfile) {
-    clickEvent.preventDefault();
-    clickEvent.stopPropagation();
-    const id = deleteButton.dataset.deleteProfile;
-    const target = profiles.find((profile) => profile.id === id);
-    if (target && ctx.pendingHistory?.target === passwordContext(target)) ctx.pendingHistory = null;
-    void deleteProfile(id);
-    return;
-  }
   const card = target.closest<HTMLElement>('[data-profile-id]');
   const profile = profiles.find((item) => item.id === card?.dataset.profileId);
   if (profile) void applyProfile(profile).then(() => void connect()).catch((error) => toast(error instanceof Error ? error.message : '读取凭据失败。', 'error'));

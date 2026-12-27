@@ -439,7 +439,7 @@ button:disabled {
 }
 
 .app-shell {
-  --host-pane-width: 280px;
+  --host-pane-width: 240px;
   --agent-pane-width: 340px;
   position: relative;
   /* 栏内的层级只在本区域内比较，顶栏展开的下拉面板始终盖在三栏之上。 */
@@ -1019,21 +1019,6 @@ body.pane-resizing .terminal-stage {
   color: var(--muted);
   font-family: var(--mono);
   font-size: 9px;
-}
-
-.profile-delete {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted-2);
-}
-
-.profile-delete:hover {
-  background: var(--danger-dim);
-  color: var(--danger);
 }
 
 .connection-form {

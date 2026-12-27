@@ -15,7 +15,7 @@ interface PaneLimits {
 }
 
 const PANES: Record<PaneSide, PaneLimits> = {
-  host: { min: 200, max: 480, fallback: 280, variable: '--host-pane-width', storageKey: 'edgessh.layout.host-width', openClass: 'host-sidebar-open' },
+  host: { min: 200, max: 480, fallback: 240, variable: '--host-pane-width', storageKey: 'edgessh.layout.host-width', openClass: 'host-sidebar-open' },
   agent: { min: 260, max: 600, fallback: 340, variable: '--agent-pane-width', storageKey: 'edgessh.layout.agent-width', openClass: 'agent-sidebar-open' },
 };
 /** 两栏再宽也要给终端留出可用的列数。 */
