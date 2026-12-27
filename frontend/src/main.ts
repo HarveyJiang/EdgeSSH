@@ -312,9 +312,7 @@ const ui = {
   liveOrb: element<HTMLElement>('live-orb'),
   liveOrbLabel: element<HTMLElement>('live-orb-label'),
   metricUptime: element<HTMLElement>('metric-uptime'),
-  metricHostKey: element<HTMLElement>('metric-host-key'),
   metricLatency: element<HTMLElement>('metric-latency'),
-  metricSpeed: element<HTMLElement>('metric-speed'),
   resourceNetwork: element<HTMLElement>('resource-network'),
   resourceNetworkIface: element<HTMLElement>('resource-network-iface'),
   resourceNetworkSelect: element<HTMLSelectElement>('resource-network-select'),
@@ -380,13 +378,6 @@ const sessionTabBar = createSessionTabBar({
   stateLabel: (state) => localize(SESSION_STATE_LABEL[state]),
   onActivate: (id) => activateSession(id),
   onClose: (id) => closeSessionTab(id),
-  onNew: (anchor) => {
-    const session = claimPlaceholderSession();
-    setFrontSession(session);
-    void anchor;
-    dashboard?.openWorkspace();
-    openHostPicker();
-  },
 });
 
 /** Create (once) and return the xterm host owned by this session. */
@@ -1440,6 +1431,8 @@ function setState(state: ConnectionState, label?: string): void {
   ui.liveOrb.className = `live-orb ${state}`;
   ui.liveOrbLabel.textContent = stateLabel;
   ui.liveOrb.title = stateLabel;
+  // 掉线会自动重连；按钮只在自动重连放弃或用户退出后出现。
+  ui.reconnectTerminal.hidden = !((state === 'idle' || state === 'error') && (ctx.reconnectParams?.host || ctx.targetKey));
   renderConnectControl();
   renderSessionTabs();
   terminalTools?.setConnected(state === 'connected');
@@ -1583,7 +1576,6 @@ function updateUptime(): void {
 
 function paintConnectionMetrics(session: SessionContext): void {
   ui.metricLatency.textContent = session.latencyMs > 0 ? `${Math.round(session.latencyMs)} ms` : '-- ms';
-  ui.metricSpeed.textContent = `↑ ${formatNetworkRate(session.netTxRate)}  ↓ ${formatNetworkRate(session.netRxRate)}`;
 }
 
 function resetConnectionMetrics(session: SessionContext): void {
@@ -1596,7 +1588,6 @@ function resetConnectionMetrics(session: SessionContext): void {
   session.netRxRate = 0;
   session.netTxRate = 0;
   ui.metricLatency.textContent = '-- ms';
-  ui.metricSpeed.textContent = '↑0 B/s  ↓0 B/s';
 }
 
 function startTimers(session: SessionContext): void {
@@ -1871,10 +1862,6 @@ function handleServerMessage(session: SessionContext, message: ServerMessage): v
       say(bilingual('收到无效的主机密钥消息。', 'Received an invalid host key message.'), 'protocol', true);
       session.socket?.close(CLIENT_CLOSE_PROTOCOL_ERROR, 'Invalid host key message');
       return;
-    }
-    if (isFront(session)) {
-      ui.metricHostKey.textContent = keyType.replace('ssh-', '').replace('ecdsa-sha2-', '');
-      ui.metricHostKey.title = fingerprint;
     }
     const trust = classifyHostKey(expected, fingerprint);
     if (message.trusted !== (trust === 'matched')) {
@@ -2249,7 +2236,6 @@ async function connect(options: { newSession?: boolean } = {}): Promise<void> {
   session.decoder = createDecoder(ui.encoding.value);
   renderSessionHeader(session);
   updateConnectionStatus(localized('正在授权 Worker 会话...', 'Authorizing Worker session...'));
-  ui.metricHostKey.textContent = '--';
   event(bilingual(`正在连接 ${session.targetLabel}`, `Starting ${session.targetLabel}`), 'connect');
 
   try {
@@ -2972,6 +2958,12 @@ function appendAgentMessage(role: 'user' | 'assistant', content: string): void {
   ui.agentConversation.append(message);
   ui.agentConversation.scrollTop = ui.agentConversation.scrollHeight;
 }
+// Enter 发送，Shift+Enter 换行；中文输入法选词时的 Enter 不算。
+ui.agentInput.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  ui.agentComposer.requestSubmit();
+});
 ui.agentComposer.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (ui.agentSend.disabled) return;
