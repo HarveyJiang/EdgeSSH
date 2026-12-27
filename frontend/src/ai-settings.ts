@@ -16,6 +16,12 @@ interface ProviderSummary {
   updatedAt: number;
 }
 
+interface AuditEntry {
+  id: string; createdAt: number; provider: string; model: string; host: string;
+  requestChars: number; redacted: number; status: string; replyChars: number; durationMs: number;
+}
+const AUDIT_STATUS: Record<string, string> = { ok: '成功', error: '失败', aborted: '已停止', pending: '进行中' };
+
 const PRESETS: Record<ProviderKind, { label: string; endpoint: string; api: AIApi }> = {
   custom: { label: 'Custom', endpoint: '', api: 'chat' },
   openai: { label: 'OpenAI', endpoint: 'https://api.openai.com/v1', api: 'chat' },
@@ -61,9 +67,13 @@ export class AISettings {
           <button type="button" class="home-button primary" id="ai-new">＋ 新增配置</button>
         </div>
         <label class="settings-row"><span><strong>启用右侧 AI 助手</strong><small>API Key 与请求头由 Worker 加密保存在 D1，不写入浏览器。</small></span><input id="ai-enabled" type="checkbox" role="switch"></label>
-        <label class="settings-row"><span><strong>附带终端最近输出</strong><small>提问时把当前终端最近 80 行连同主机名、系统信息发给所选 AI 服务；终端里显示过的敏感内容也会一并发送。AI 只读不执行命令。</small></span><input id="ai-terminal-context" type="checkbox" role="switch"></label>
+        <label class="settings-row"><span><strong>附带终端最近输出</strong><small>提问时把当前终端最近 80 行连同主机名、系统信息发给所选 AI 服务。Worker 会先自动打码常见的私钥、令牌和口令，但无法识别所有敏感内容。AI 只读，不会自动执行命令。</small></span><input id="ai-terminal-context" type="checkbox" role="switch"></label>
         <div id="ai-provider-list" class="ai-provider-list" role="radiogroup" aria-label="选择 AI 助手使用的配置"></div>
         <p id="ai-config-status" class="settings-status"></p>
+        <div class="ai-audit">
+          <div class="ai-audit-heading"><span><strong>使用记录</strong><small>只记录时间、主机、配置、字数和结果，不保存提问和回复内容；保留 90 天。每个账户每分钟最多 20 次请求。</small></span><button type="button" class="home-button" id="ai-audit-load">查看最近 100 条</button></div>
+          <div id="ai-audit-list" class="ai-audit-list" hidden></div>
+        </div>
       </div>
       <form id="ai-form" class="ai-form" autocomplete="off" hidden>
         <div class="ai-form-top"><button type="button" class="home-text-button ai-back">← 返回</button><strong id="ai-form-title">新增配置</strong></div>
@@ -100,6 +110,7 @@ export class AISettings {
     terminalContext.addEventListener('change', () => {
       try { localStorage.setItem(TERMINAL_CONTEXT_KEY, String(terminalContext.checked)); } catch { /* */ }
     });
+    this.get('#ai-audit-load').addEventListener('click', () => void this.loadAudit());
     this.get('#ai-new').addEventListener('click', () => this.openForm());
     this.get('.ai-back').addEventListener('click', () => this.closeForm());
     this.get('#ai-provider').addEventListener('change', () => this.applyPreset());
@@ -141,6 +152,33 @@ export class AISettings {
           : '还没有 AI 配置，点「新增配置」添加一个。';
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : '无法读取 AI 配置。';
+    }
+  }
+
+  private async loadAudit(): Promise<void> {
+    const list = this.get('#ai-audit-list');
+    list.hidden = false;
+    list.textContent = '正在读取…';
+    try {
+      const { entries } = await api<{ entries: AuditEntry[] }>('/api/ai/audit');
+      if (!entries.length) { list.textContent = '还没有使用记录。'; return; }
+      const table = document.createElement('table');
+      const head = table.createTHead().insertRow();
+      for (const label of ['时间', '主机', '配置 / 模型', '发送字数', '打码', '结果', '耗时']) head.append(Object.assign(document.createElement('th'), { textContent: label }));
+      const body = table.createTBody();
+      const time = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      for (const entry of entries) {
+        const row = body.insertRow();
+        const cells = [
+          time.format(entry.createdAt), entry.host || '—', `${entry.provider} / ${entry.model}`, String(entry.requestChars),
+          entry.redacted ? `${entry.redacted} 处` : '—', AUDIT_STATUS[entry.status] ?? entry.status, `${(entry.durationMs / 1000).toFixed(1)} 秒`,
+        ];
+        for (const value of cells) row.insertCell().textContent = value;
+        if (entry.status === 'error') row.classList.add('is-error');
+      }
+      list.replaceChildren(table);
+    } catch (error) {
+      list.textContent = error instanceof Error ? error.message : '无法读取使用记录。';
     }
   }
 

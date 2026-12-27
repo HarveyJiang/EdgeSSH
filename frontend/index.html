@@ -587,15 +587,17 @@
           <div class="agent-context">
             <span class="agent-context-dot"></span>
             <span id="agent-context-label">选择主机后可用于当前 SSH 会话</span>
+            <button id="agent-clear" class="agent-clear" type="button" hidden title="清空与这台主机的对话">清空对话</button>
           </div>
           <div class="agent-conversation" aria-live="polite">
             <div class="agent-empty">
               <span class="agent-empty-icon" aria-hidden="true">&gt;_</span>
               <strong>AI 正在等待接入</strong>
-              <p>这里将承载与当前主机、日志和终端上下文相关的对话。</p>
+              <p>AI 会参考当前主机信息和终端最近的输出回答。建议的命令可一键插入终端，但不会自动执行。</p>
             </div>
           </div>
           <form id="agent-composer" class="agent-composer" onsubmit="return false">
+            <button id="agent-quote" class="agent-quote" type="button" hidden></button>
             <textarea id="agent-input" aria-label="发送给 AI 助手" placeholder="向 AI 描述当前主机的任务…（Enter 发送，Shift+Enter 换行）" rows="3"></textarea>
             <button id="agent-send" type="submit" aria-label="发送">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>

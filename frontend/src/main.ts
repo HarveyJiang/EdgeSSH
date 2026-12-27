@@ -13,6 +13,7 @@ import { resolveConnectionControl, resolveConnectionPanel } from './ui-state';
 import { setupPaneResizers } from './pane-resize';
 import { activeAIProvider, aiTerminalContextEnabled } from './ai-settings';
 import { buildHostContext, terminalTail } from './ai-context';
+import { AgentPanel } from './agent-panel';
 import { classifyHostKey, SSH_FINGERPRINT_RE, type HostKeyPrompt } from './host-key';
 import { FileManager, collectFileManagerElements } from './file-manager';
 
@@ -523,6 +524,7 @@ function applyLanguage(language: Language, persist = false): void {
 }
 
 let profiles: SavedProfile[] = [];
+let agentPanel: AgentPanel | null = null;
 let dashboard: Dashboard | undefined;
 let keychain: Keychain;
 let filePage: FilePage | undefined;
@@ -2530,6 +2532,7 @@ function renderSessionHeader(session: SessionContext = ctx): void {
   const label = session.targetLabel || bilingual('无活动会话', 'No active session');
   const name = profile?.name.trim();
   ui.sessionTitle.textContent = name ? `${name} · ${label}` : label;
+  agentPanel?.hostChanged();
   ui.agentContextLabel.textContent = profile?.name.trim()
     ? bilingual(`当前主机：${profile.name.trim()}`, `Current host: ${profile.name.trim()}`)
     : session.targetLabel
@@ -2871,10 +2874,6 @@ desktopLayout.addEventListener('change', () => {
   setPanelOpen(panes.host);
   setAgentPanelOpen(panes.agent);
 });
-const aiMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
-/** `/api/ai/chat` rejects more than 30 messages, the host context included. */
-const AI_HISTORY_LIMIT = 30;
-
 function aiHostContext(): string {
   const profile = ctx.targetKey
     ? profiles.find((candidate) => sessionTargetKey(candidate.host, candidate.port, candidate.username) === ctx.targetKey)
@@ -2887,58 +2886,34 @@ function aiHostContext(): string {
     output: ctx.targetLabel && aiTerminalContextEnabled() ? terminalTail(ctx.terminal) || undefined : undefined,
   });
 }
-function appendAgentMessage(role: 'user' | 'assistant', content: string): void {
-  ui.agentConversation.querySelector('.agent-empty')?.remove();
-  const message = document.createElement('article');
-  message.className = `agent-message ${role}`;
-  const roleLabel = document.createElement('span');
-  roleLabel.className = 'agent-message-role';
-  roleLabel.textContent = role === 'user' ? '你' : 'AI';
-  const body = document.createElement('div');
-  body.className = 'agent-message-body';
-  body.textContent = content;
-  message.append(roleLabel, body);
-  ui.agentConversation.append(message);
-  ui.agentConversation.scrollTop = ui.agentConversation.scrollHeight;
+
+/** AI 建议的命令只写到输入行，不带回车；多行只在 Shell 开了括号粘贴时才送，免得逐行被执行。 */
+function insertIntoTerminal(command: string): 'ok' | 'offline' | 'multiline' {
+  if (ctx.state !== 'connected' || ctx.socket?.readyState !== WebSocket.OPEN || !command) return 'offline';
+  if (command.includes('\n')) {
+    if (!ctx.terminal.modes.bracketedPasteMode) return 'multiline';
+    sendTerminalData(`\x1b[200~${command}\x1b[201~`);
+  } else sendTerminalData(command);
+  ctx.terminal.focus();
+  return 'ok';
 }
-// Enter 发送，Shift+Enter 换行；中文输入法选词时的 Enter 不算。
-ui.agentInput.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-  event.preventDefault();
-  ui.agentComposer.requestSubmit();
+
+agentPanel = new AgentPanel({
+  conversation: ui.agentConversation,
+  composer: ui.agentComposer,
+  input: ui.agentInput,
+  send: ui.agentSend,
+  quote: element<HTMLButtonElement>('agent-quote'),
+  clear: element<HTMLButtonElement>('agent-clear'),
+  hostKey: () => ctx.targetKey,
+  hostLabel: () => ctx.targetLabel,
+  hostContext: aiHostContext,
+  enabled: () => { try { return localStorage.getItem('edgessh.ai.enabled') === 'true'; } catch { return false; } },
+  insertIntoTerminal,
+  notify: toast,
 });
-ui.agentComposer.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (ui.agentSend.disabled) return;
-  let enabled = false;
-  try { enabled = localStorage.getItem('edgessh.ai.enabled') === 'true'; } catch { /* */ }
-  const text = ui.agentInput.value.trim();
-  if (!text) return;
-  if (!enabled) {
-    appendAgentMessage('assistant', 'AI 助手尚未启用。请在“设置 → AI 助手”中启用并保存。');
-    return;
-  }
-  appendAgentMessage('user', text);
-  ui.agentInput.value = '';
-  ui.agentSend.disabled = true;
-  aiMessages.push({ role: 'user', content: text });
-  try {
-    const providerId = activeAIProvider() ?? undefined;
-    const messages = [{ role: 'system' as const, content: aiHostContext() }, ...aiMessages.slice(-(AI_HISTORY_LIMIT - 1))];
-    const response = await fetch('/api/ai/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ providerId, messages }),
-    });
-    const payload = await response.json() as { content?: string; error?: string };
-    if (!response.ok) throw new Error(payload.error || 'AI 请求失败');
-    aiMessages.push({ role: 'assistant', content: payload.content || '' });
-    appendAgentMessage('assistant', payload.content || '');
-  } catch (error) {
-    appendAgentMessage('assistant', error instanceof Error ? error.message : 'AI 请求失败');
-  } finally {
-    ui.agentSend.disabled = false;
-  }
+ui.terminalStage.addEventListener('mouseup', () => {
+  setTimeout(() => agentPanel?.setSelection(ctx.terminal.hasSelection() ? ctx.terminal.getSelection() : ''), 0);
 });
 ui.emptyConnect.addEventListener('click', openHostPicker);
 ui.reconnectTerminal.addEventListener('click', () => { void reconnectCurrentSession(); });

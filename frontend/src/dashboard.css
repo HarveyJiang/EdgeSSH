@@ -327,6 +327,17 @@ body[data-view='dashboard'] { overflow-y: auto; background: var(--home-bg); }
 /* AI 助手：配置列表 + 新增/编辑表单（左标签、右控件）。 */
 .ai-settings-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .ai-provider-list { display: grid; gap: 8px; margin-top: 18px; }
+.ai-audit { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--border); }
+.ai-audit-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ai-audit-heading span { display: grid; gap: 4px; }
+.ai-audit-heading small { color: var(--muted); font-size: 12px; }
+.ai-audit-list { margin-top: 12px; max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 12px; }
+.ai-audit-list:not(:has(table)) { padding: 12px; }
+.ai-audit-list table { width: 100%; border-collapse: collapse; }
+.ai-audit-list th, .ai-audit-list td { padding: 7px 10px; border-bottom: 1px solid var(--border-soft, var(--border)); text-align: left; white-space: nowrap; }
+.ai-audit-list th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: 600; }
+.ai-audit-list td { color: var(--text); }
+.ai-audit-list tr.is-error td { color: var(--danger); }
 .ai-provider-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--home-line); border-radius: 9px; background: var(--home-surface); }
 .ai-provider-item.active { border-color: var(--home-accent); box-shadow: inset 3px 0 var(--home-accent); }
 .ai-provider-pick { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }

@@ -38,6 +38,22 @@ function text(value: unknown, field: string, max: number, required = false): str
   return trimmed;
 }
 
+/** API Key 只该发往公网服务；本机、内网和保留地址一律拒绝，免得被当成探测内网的跳板。 */
+export function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host || host === 'localhost' || /\.(?:localhost|local|internal|lan|home|intranet)$/.test(host)) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
+  }
+  if (host.includes(':')) {
+    return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith('::ffff:');
+  }
+  return false;
+}
+
 /** Accepts a base URL or a full API URL and stores the base, so the API switch can change the path. */
 export function normalizeEndpoint(value: unknown, api: AIApi): string {
   const raw = text(value, 'Endpoint ', 2048, true);
@@ -45,6 +61,7 @@ export function normalizeEndpoint(value: unknown, api: AIApi): string {
   try { url = new URL(raw); } catch { throw new APIError('Endpoint 必须是完整的 https:// 地址。'); }
   if (url.protocol !== 'https:') throw new APIError('Endpoint 必须使用 https://。');
   if (url.username || url.password) throw new APIError('Endpoint 不能包含用户名或密码，请改用 API Key 或请求头。');
+  if (isPrivateHost(url.hostname)) throw new APIError('Endpoint 不能指向本机、内网或保留地址。');
   url.hash = '';
   let base = url.toString().replace(/\/+$/, '');
   for (const path of [API_PATHS[api], ...Object.values(API_PATHS)]) {
@@ -133,16 +150,18 @@ export function fitContext(messages: AIChatMessage[], contextWindow?: number): A
   return kept;
 }
 
-export function buildChatRequest(config: AIConfig, model: string, messages: AIChatMessage[]): { url: string; init: RequestInit } {
+export function buildChatRequest(config: AIConfig, model: string, messages: AIChatMessage[], stream = false): { url: string; init: RequestInit } {
   const url = config.endpoint + API_PATHS[config.api];
-  let body: unknown;
+  let body: Record<string, unknown>;
   if (config.api === 'chat') body = { model, messages };
   else if (config.api === 'responses') body = { model, input: messages.map(({ role, content }) => ({ role, content })) };
   else {
     const system = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n\n');
     body = { model, max_tokens: 4096, ...(system ? { system } : {}), messages: messages.filter((message) => message.role !== 'system') };
   }
-  return { url, init: { method: 'POST', headers: requestHeaders(config), body: JSON.stringify(body) } };
+  if (stream) body.stream = true;
+  // 上游的重定向一律不跟：跟过去会把 API Key 带给另一个主机。
+  return { url, init: { method: 'POST', headers: requestHeaders(config), body: JSON.stringify(body), redirect: 'manual' } };
 }
 
 export function readChatReply(api: AIApi, payload: unknown): string | undefined {
@@ -166,6 +185,7 @@ export function readChatReply(api: AIApi, payload: unknown): string | undefined 
 }
 
 async function upstreamError(response: Response): Promise<APIError> {
+  if (response.status >= 300 && response.status < 400) return new APIError('AI 服务返回了重定向，为保护 API Key 已拒绝跟随，请填写最终地址。', 502);
   let detail = '';
   try {
     const body = await response.json() as Record<string, any>;
@@ -180,20 +200,138 @@ export async function sendChat(config: AIConfig, messages: AIChatMessage[], mode
   if (!model) throw new APIError('请先在设置中为这个 AI 配置填写默认模型。', 400);
   const { url, init } = buildChatRequest(config, model, fitContext(messages, config.contextWindow));
   let response: Response;
-  try { response = await fetch(url, { ...init, signal: AbortSignal.timeout(90_000) }); }
+  try { response = await fetch(url, { ...init, signal: AbortSignal.timeout(FIRST_BYTE_TIMEOUT_MS + 30_000) }); }
   catch { throw new APIError('AI 服务不可连接。', 502); }
   if (!response.ok) throw await upstreamError(response);
   let payload: unknown;
   try { payload = await response.json(); } catch { throw new APIError('AI 服务返回了无效响应。', 502); }
   const content = readChatReply(config.api, payload);
   if (content === undefined) throw new APIError('AI 服务未返回消息。', 502);
-  return content;
+  return content.slice(0, MAX_REPLY_CHARS);
+}
+
+export const MAX_REPLY_CHARS = 100_000;
+const FIRST_BYTE_TIMEOUT_MS = 60_000;
+const IDLE_TIMEOUT_MS = 60_000;
+const TOTAL_TIMEOUT_MS = 5 * 60_000;
+
+export interface StreamEvent { delta?: string; error?: string; done?: boolean }
+
+/** One SSE `data:` payload of each API flavour, reduced to text deltas, errors and the end marker. */
+export function parseStreamEvent(api: AIApi, data: string): StreamEvent {
+  if (data === '[DONE]') return { done: true };
+  let value: Record<string, any>;
+  try { value = JSON.parse(data); } catch { return {}; }
+  const errorMessage = (error: any): string => (typeof error?.message === 'string' ? error.message : typeof error === 'string' ? error : '未知错误').slice(0, 200);
+  if (value?.error) return { error: errorMessage(value.error) };
+  if (api === 'chat') {
+    const delta = value?.choices?.[0]?.delta?.content;
+    return typeof delta === 'string' && delta ? { delta } : {};
+  }
+  if (api === 'responses') {
+    if (value?.type === 'response.output_text.delta' && typeof value.delta === 'string') return { delta: value.delta };
+    if (value?.type === 'response.failed') return { error: errorMessage(value.response?.error) };
+    if (value?.type === 'response.completed') return { done: true };
+    return {};
+  }
+  if (value?.type === 'content_block_delta' && value.delta?.type === 'text_delta' && typeof value.delta.text === 'string') return { delta: value.delta.text };
+  if (value?.type === 'message_stop') return { done: true };
+  return {};
+}
+
+export interface StreamOutcome { status: 'ok' | 'error' | 'aborted'; replyChars: number }
+
+/**
+ * Proxies the upstream SSE stream as NDJSON lines (`{"delta"}`, `{"error"}`, `{"done"}`).
+ * Cancelling the returned stream (the browser pressed stop or went away) aborts the upstream call.
+ */
+export function streamChat(
+  config: AIConfig, messages: AIChatMessage[], model: string, prelude: Record<string, unknown>, onFinish: (outcome: StreamOutcome) => Promise<void>,
+): ReadableStream<Uint8Array> {
+  const upstream = new AbortController();
+  const encoder = new TextEncoder();
+  let replyChars = 0;
+  let finished = false;
+  const finish = async (status: StreamOutcome['status']) => {
+    if (finished) return;
+    finished = true;
+    await onFinish({ status, replyChars }).catch(() => undefined);
+  };
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: Record<string, unknown>) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      const total = setTimeout(() => upstream.abort('total'), TOTAL_TIMEOUT_MS);
+      let idle = setTimeout(() => upstream.abort('first-byte'), FIRST_BYTE_TIMEOUT_MS);
+      const touch = () => { clearTimeout(idle); idle = setTimeout(() => upstream.abort('idle'), IDLE_TIMEOUT_MS); };
+      try {
+        send(prelude);
+        const { url, init } = buildChatRequest(config, model, fitContext(messages, config.contextWindow), true);
+        let response: Response;
+        try { response = await fetch(url, { ...init, signal: upstream.signal }); }
+        catch { throw new APIError(upstream.signal.aborted ? 'AI 服务响应超时。' : 'AI 服务不可连接。', 502); }
+        if (!response.ok) throw await upstreamError(response);
+        touch();
+        if (!(response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+          // 有的兼容服务忽略 stream 参数，直接回整段 JSON。
+          const content = readChatReply(config.api, await response.json().catch(() => null));
+          if (content === undefined) throw new APIError('AI 服务未返回消息。', 502);
+          replyChars = Math.min(content.length, MAX_REPLY_CHARS);
+          send({ delta: content.slice(0, MAX_REPLY_CHARS) });
+          send({ done: true });
+          await finish('ok');
+          return;
+        }
+        const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        let done = false;
+        while (!done) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          touch();
+          buffer += chunk.value;
+          const events = buffer.split(/\r?\n\r?\n/);
+          buffer = events.pop() ?? '';
+          for (const raw of events) {
+            const data = raw.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+            if (!data) continue;
+            const event = parseStreamEvent(config.api, data);
+            if (event.error) throw new APIError(`AI 服务报错：${event.error}`, 502);
+            if (event.delta) {
+              const room = MAX_REPLY_CHARS - replyChars;
+              const delta = event.delta.slice(0, room);
+              replyChars += delta.length;
+              if (delta) send({ delta });
+              if (replyChars >= MAX_REPLY_CHARS) { send({ notice: '回复过长，已截断。' }); done = true; break; }
+            }
+            if (event.done) { done = true; break; }
+          }
+        }
+        await reader.cancel().catch(() => undefined);
+        send({ done: true });
+        await finish('ok');
+      } catch (error) {
+        if (upstream.signal.aborted && upstream.signal.reason === 'client') { await finish('aborted'); return; }
+        const message = error instanceof APIError ? error.message
+          : upstream.signal.aborted ? 'AI 服务响应超时。' : 'AI 服务连接中断。';
+        try { send({ error: message }); } catch { /* 浏览器已断开 */ }
+        await finish('error');
+      } finally {
+        clearTimeout(total);
+        clearTimeout(idle);
+        try { controller.close(); } catch { /* 已被取消 */ }
+      }
+    },
+    async cancel() {
+      upstream.abort('client');
+      await finish('aborted');
+    },
+  });
 }
 
 /** Connection test and model discovery share one call: listing models proves the endpoint and the credentials. */
 export async function discoverModels(config: AIConfig): Promise<string[]> {
   let response: Response;
-  try { response = await fetch(`${config.endpoint}/models`, { headers: requestHeaders(config, false), signal: AbortSignal.timeout(15_000) }); }
+  try { response = await fetch(`${config.endpoint}/models`, { headers: requestHeaders(config, false), redirect: 'manual', signal: AbortSignal.timeout(15_000) }); }
   catch { throw new APIError('无法连接到 Endpoint，请检查地址。', 502); }
   if (!response.ok) throw await upstreamError(response);
   let payload: unknown;
