@@ -3342,21 +3342,9 @@ body.pane-resizing .terminal-stage {
 
 }
 
-@media (max-width: 1500px) {
-  .resource-metric progress {
-    display: none;
-  }
-}
-
 /* 两侧栏会吃掉宽度，工具栏按终端区本身的宽度降级，而不是按窗口宽度。 */
 .terminal-pane {
   container-type: inline-size;
-}
-
-@container (max-width: 1460px) {
-  .resource-metric progress {
-    display: none;
-  }
 }
 
 @container (max-width: 1040px) {
